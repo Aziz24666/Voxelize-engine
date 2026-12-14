@@ -10,7 +10,7 @@ See PROJECT_STATUS.md for verification and known limitations, ROADMAP.md for mil
 
 ## Build locally
 
-Install a C++20 toolchain, CMake, Git, and platform build prerequisites. On Linux, install autoconf, autoconf-archive, automake, bison, flex, gettext, libtool, Ninja, pkg-config, the X11 development packages (libx11-dev, libxext-dev, libxrandr-dev, libxcursor-dev, libxfixes-dev, libxi-dev, libxss-dev, libxtst-dev), libxkbcommon-dev, libwayland-dev, and wayland-protocols for the selected SDL3 backends. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
+Install a C++20 toolchain, CMake, Git, and platform build prerequisites. On Linux, install autoconf, autoconf-archive, automake, bison, flex, gettext, libtool, Ninja, pkg-config, the X11 development packages (libx11-dev, libxext-dev, libxrandr-dev, libxcursor-dev, libxfixes-dev, libxi-dev, libxss-dev, libxtst-dev), libxkbcommon-dev, libwayland-dev, wayland-protocols, libegl1-mesa-dev, libgl1-mesa-dev, and libgles2-mesa-dev for the selected SDL3 backends. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
 
 Windows PowerShell:
 
