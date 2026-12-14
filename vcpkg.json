@@ -6,12 +6,24 @@
     "gtest",
     {
       "name": "sdl3",
-      "default-features": false,
-      "features": [
-        "wayland",
-        "x11"
-      ]
+      "default-features": false
     },
     "taskflow"
-  ]
+  ],
+  "features": {
+    "linux-window": {
+      "description": "Enable SDL3 X11 and Wayland window backends",
+      "supports": "linux",
+      "dependencies": [
+        {
+          "name": "sdl3",
+          "default-features": false,
+          "features": [
+            "wayland",
+            "x11"
+          ]
+        }
+      ]
+    }
+  }
 }

@@ -10,7 +10,7 @@ See PROJECT_STATUS.md for verification and known limitations, ROADMAP.md for mil
 
 ## Build locally
 
-Install a C++20 toolchain, CMake, Git, and platform build prerequisites. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
+Install a C++20 toolchain, CMake, Git, and platform build prerequisites. On Linux, install autoconf, autoconf-archive, automake, bison, flex, gettext, libtool, Ninja, and pkg-config for the selected SDL3 backends. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
 
 Windows PowerShell:
 
@@ -21,7 +21,7 @@ Windows PowerShell:
 
 Linux:
 
-    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_MANIFEST_FEATURES=linux-window
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
     ./build/bin/voxelize_editor --headless --frames 3
