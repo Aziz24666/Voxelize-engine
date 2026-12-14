@@ -57,7 +57,7 @@ jobs:
 
       - name: Install Linux build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison flex gettext libtool ninja-build pkg-config
+        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison flex gettext libtool ninja-build pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'

@@ -27,8 +27,8 @@ core::Status SdlApplication::Initialize(
     }
 
     const SDL_InitFlags flags = headless
-        ? SDL_INIT_EVENTS | SDL_INIT_TIMER
-        : SDL_INIT_VIDEO | SDL_INIT_EVENTS | SDL_INIT_TIMER;
+        ? SDL_INIT_EVENTS
+        : SDL_INIT_VIDEO | SDL_INIT_EVENTS;
 
     if (!SDL_Init(flags)) {
         return core::Status::Error(
