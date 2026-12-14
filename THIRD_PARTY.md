@@ -1,0 +1,108 @@
+# Third-party technology evaluation
+
+**Reviewed:** 14 December 2026  
+**Repository:** `Aziz24666/Voxelize-engine` (private; default branch `main`; initially empty)  
+**Purpose:** choose integration candidates for a low-end-first, C++/C#, Windows/Linux voxel engine. This is a dated research record, not a claim that any dependency has been integrated. Pin exact tags/commits and audit transitive licenses before shipping.
+
+## Short recommendations
+
+| System | Lead recommendation | Alternatives and boundary |
+|---|---|---|
+| Renderer | Prototype **Diligent Engine Core + DiligentFX** first | Compare **Google Filament** on a representative voxel scene. **bgfx** is a graphics API abstraction, not a full PBR renderer; it would still leave most renderer features to us. |
+| Window/input | **SDL3** | Keep behind an engine platform interface. |
+| ECS | Prototype **Flecs** | Compare **EnTT** if simplicity/runtime footprint wins. Do not represent voxels as ECS entities. |
+| Physics | Prototype **Jolt** for the low-end CPU path | **PhysX** is a strong feature-rich alternative; GPU acceleration is optional and must not be required. |
+| Audio | **miniaudio** for device, playback, and mixing | Add **Steam Audio** as an optional spatial/acoustic layer after profiling; keep reflections and propagation budgeted or precomputed. |
+| Runtime UI / editor UI | **RmlUi** for game UI; **Dear ImGui** for developer tools | Keep player UI separate from debug/editor panels. |
+| Animation | **ozz-animation** runtime and offline tools | Build engine-specific state graph, retargeting workflow, and editor integration around it. |
+| AI | **BehaviorTree.CPP** for behavior tree execution | Keep utility AI and State Tree data models engine-owned. Use the current Groot2 path only after checking version compatibility and license. |
+| Jobs | Prototype **Taskflow** for task dependencies | Keep streaming priority, cancellation, resource budgets, and frame deadlines in engine-owned scheduling policy. |
+| Assets | **KTX2/Basis Universal**, **meshoptimizer**, and **FlatBuffers** as candidates | Use importers as offline/editor tools; retain a compact versioned custom voxel chunk payload. Evaluate Zstandard for that payload. |
+| Tests/profiling/math | **GoogleTest**, **Tracy**, **GLM** | Keep test/profiler out of shipping runtime where possible; avoid forcing AVX/SIMD paths on older CPUs. |
+
+## Renderer: Diligent Engine vs Filament vs bgfx
+
+### Diligent Engine — lead integration prototype
+
+Diligent is a low-level graphics abstraction with a modular renderer framework. Its upstream project documents Vulkan 1.0 and OpenGL 4.1 minimum APIs, Windows/Linux support, automatic resource binding, multithreaded command/resource creation, memory/state management, validation, and DiligentFX components including PBR, shadows, SSR, SSAO, bloom, TAA, and tone mapping. Its repository declares Apache-2.0. This is the strongest starting point when the engine needs ready-made rendering components while retaining custom voxel passes and resource ownership.
+
+**Costs to validate:** it has submodules and separately licensed dependencies; builds can be broad. Configure only the required Vulkan (and a tested low-end fallback) backends and components. Test its renderer integration and frame scheduling on both the MX330 and Intel UHD. Do not enable ray tracing or mesh shaders as baseline features.
+
+### Google Filament — quality and integration comparison
+
+Filament is a complete real-time PBR renderer with a material compiler, IBL tools, shadows, SSAO/SSR/refraction, fog, HDR/post processing, dynamic resolution, and glTF support. It supports Vulkan 1.0 and OpenGL 4.1+ on desktop Windows/Linux and is Apache-2.0. It has explicit low/normal/high material quality settings, making it especially relevant to the quality-scalability requirement.
+
+**Costs to validate:** its Vulkan backend is disabled by default in the upstream CMake configuration; the renderer owns a relatively opinionated scene/material model. Prototype custom chunk meshes, voxel material batching, streaming unload, editor viewport composition, and any custom render passes before adopting it. A rich feature list does not by itself prove low-end performance in this workload.
+
+### bgfx — not the feature-rich renderer choice
+
+bgfx offers a cross-platform rendering API with Vulkan, Direct3D, and OpenGL-family backends, and configurable multithreaded command submission. It is useful if portable low-level draw submission is the main need. It is not a ready PBR/editor renderer with the material, lighting, and post-processing systems this project wants; adopting it would still leave those systems to implement. Keep it as a fallback portability prototype, not the first rendering pick.
+
+### Decision gate
+
+Build the same small scene through Diligent and Filament before committing. The scene must render a voxel chunk plus an instanced conventional mesh, switch material/lighting settings, resize, unload/reload chunk GPU resources, and run on both local GPUs. Record clean build time, binary/package size, startup memory, average/p95 frame time at 720p, draw/instance limits, shader workflow, and ease of adding a custom pass. Keep the public engine renderer interface narrow so replacing either backend remains possible.
+
+## Audio
+
+**Steam Audio** has materially more built-in spatial features than a basic mixer: HRTF binaural rendering, Ambisonics, custom HRTFs, direct occlusion/transmission, reflections, path propagation, and scene-driven reverb. Upstream documents built-in, Embree, Radeon Rays, or caller-provided ray-tracing implementations. Its guide warns that reflections can have significant CPU cost; a documented example uses up to 4096 rays and two simulation threads. GPU acceleration must not contend with the renderer on low-end machines. The code repository is Apache-2.0, but the SDK downloads are governed by a license agreement; inspect the exact binaries, data, notices, and redistribution terms before packaging.
+
+Use **miniaudio** as the simpler cross-platform device/playback/mixing baseline (public domain or MIT-0 choice; no external runtime dependencies). Integrate Steam Audio behind an optional spatialization interface. Low profile should use HRTF/direct positioning and inexpensive occlusion; reflections, path propagation, and expensive simulations should be disabled, throttled, or baked unless profiling supports them. Do not make Steam Audio responsible for device output or the engine's sound-event API.
+
+## ECS, physics, and jobs
+
+### Flecs vs EnTT
+
+**Flecs** is the stronger feature-rich prototype: C99 core with C++17 API, relationships, query/observer facilities, reflection/add-ons, and a C boundary that can help interop. MIT. **EnTT** is a smaller, header-only, sparse-set C++ ECS with MIT licensing and C++20 alignment; it may be simpler for a lean engine. Neither solves managed lifecycle, durable serialization, scene undo, or editor object handles automatically.
+
+Prototype both only against one workload: actor creation/destruction, query iteration, relationship traversal, snapshot/save, C# handle access, and compile time. Select one and hide its identifiers behind generation-checked engine handles. Voxel data remains specialized chunk storage.
+
+### Jolt vs PhysX
+
+**Jolt** is the preferred first CPU physics prototype: MIT, cross-platform, and a focused simulation library. Test character movement, contacts against frequently rebuilt chunk colliders, broadphase cost, and save/restore behavior.
+
+**PhysX 5** is now documented upstream under Apache-2.0 and exposes a broad, scalable multi-platform CPU/GPU physics SDK. It may be preferable if its advanced deformables or ecosystem fit later cloth/fluid needs. Its GPU path depends on platform/device support and must remain optional. Compare CPU-only mode on the MX330-class laptop; do not select GPU simulation just because it exists.
+
+### Taskflow plus engine scheduling
+
+Taskflow is a header-only, MIT-licensed C++ task-graph system with work stealing, dependency graphs, parallel algorithms, and a built-in profiler. It supports Windows/Linux and C++20. Prototype it for bounded generation/import/meshing dependency graphs. The engine still needs its own shared priority policy, cancellation, memory reservations, starvation control, and frame-time admission; do not submit unlimited streaming work directly to a general task graph.
+
+## UI, animation, and AI
+
+- **RmlUi** is an HTML/CSS-like cross-platform runtime UI with dynamic layout, styling, controls, event handling, and a renderer interface. MIT. It is a better player-UI candidate than embedding a browser, but validate the exact accessibility, shaping/localization, input, and editor authoring needs. Bundled debugger fonts/assets have separate licenses.
+- **Dear ImGui** is MIT and intentionally designed for programmer tools and diagnostics. Upstream explicitly distinguishes this from average end-user UI and notes missing full internationalization/accessibility. Use it for editor/debug UI, not as the only runtime UI.
+- **ozz-animation** is MIT, renderer/game-engine agnostic, data-oriented, focused on performance/memory, and supplies runtime sampling/blending plus offline conversion tools. Runtime requires only the C++17 standard libraries; sample/tool dependencies are separate. Adopt the runtime after skeletal asset pipeline design; do not assume it supplies a complete visual animation editor.
+- **BehaviorTree.CPP** is MIT and provides asynchronous/reactive tree execution, dataflow, runtime XML-defined trees, plugins, logging/profiling. Good execution runtime for authored behavior trees. Groot v1 is maintenance-mode and does not target BT.CPP 4.x; use the Groot2 integration only after matching its current protocol/API. Build the engine's visual State Tree/utility AI separately instead of pretending one behavior-tree editor covers every AI model.
+
+## Asset formats, serialization, tests, and math
+
+- **FlatBuffers** (Apache-2.0) is a good candidate for versioned asset/data schemas shared by C++ and C#. It provides access directly from the serialized buffer and supports schema evolution. Use it for structured assets, not necessarily every hot mutable world-chunk edit.
+- **KTX2/Basis Universal** can store portable GPU-compressed texture payloads and transcode to device formats. KTX-Software project metadata is Apache-2.0 but includes separately licensed components/assets. Audit the exact codec and tool set selected for shipping.
+- **meshoptimizer** (MIT) provides mesh/index/vertex optimization, simplification, meshlet-related utilities, and buffer compression; use it for imported/static mesh assets and LOD generation. It does not replace voxel chunk meshing.
+- **Zstandard** offers BSD or GPLv2 licensing; preserve the BSD option if selected. Benchmark compression ratio, decode time, and peak memory on actual save/chunk data.
+- **GoogleTest** (BSD-3-Clause) is a test-only native framework candidate. Keep test targets separate from runtime packaging.
+- **Tracy** (BSD-3-Clause) is the opt-in profiling candidate for CPU/GPU/memory instrumentation. Verify profiler overhead and configure production builds without collection.
+- **GLM** is a header-only C++17 math library under MIT or Happy Bunny License. Use consistent coordinate conventions and avoid project-wide SIMD flags that make binaries require unsupported CPU instructions.
+
+## Build and license policy
+
+- Keep CMake + Ninja and a committed vcpkg manifest/baseline for project libraries. Use a controlled submodule or pinned package revision for large renderer integrations when the registry revision is unsuitable.
+- Pin dependencies; do not pull floating default branches into reproducible builds.
+- For every integration, check build-system requirements, Windows and Linux support, transitive dependencies, exact license and binary/data redistribution terms, update cadence, and optional feature switches.
+- Runtime libraries must not force Vulkan ray tracing, mesh shaders, CUDA, dedicated VRAM, or high CPU core counts.
+- Prefer engine-owned renderer, audio, physics, ECS, and asset interfaces. Record measured resource cost before calling an integration optimized.
+
+## Primary upstream sources
+
+- [Diligent Engine repository and feature/platform matrix](https://github.com/DiligentGraphics/DiligentEngine)
+- [Filament repository/features/platforms](https://github.com/google/filament), [material quality controls](https://github.com/google/filament/blob/main/docs/Materials.md.html), [libraries and tools](https://github.com/google/filament/blob/main/filament/README.md)
+- [bgfx README](https://github.com/bkaradzic/bgfx/blob/master/README.md), [backends and threading configuration](https://github.com/bkaradzic/bgfx/blob/master/docs/internals.rst)
+- [Steam Audio feature docs](https://github.com/ValveSoftware/steam-audio/blob/master/core/doc/index.rst), [performance/integration guidance](https://github.com/ValveSoftware/steam-audio/blob/master/core/doc/guide.rst), [license](https://github.com/ValveSoftware/steam-audio/blob/master/LICENSE.md)
+- [miniaudio](https://github.com/mackron/miniaudio)
+- [Flecs](https://github.com/SanderMertens/flecs), [EnTT](https://github.com/skypjack/entt)
+- [Jolt Physics](https://github.com/jrouwe/JoltPhysics), [PhysX](https://github.com/NVIDIA-Omniverse/PhysX)
+- [RmlUi](https://github.com/mikke89/RmlUi), [Dear ImGui](https://github.com/ocornut/imgui)
+- [ozz-animation](https://github.com/guillaumeblanc/ozz-animation)
+- [BehaviorTree.CPP](https://github.com/BehaviorTree/BehaviorTree.CPP), [Groot status](https://github.com/BehaviorTree/Groot)
+- [Taskflow](https://github.com/taskflow/taskflow)
+- [FlatBuffers](https://github.com/google/flatbuffers), [KTX-Software](https://github.com/KhronosGroup/KTX-Software), [meshoptimizer](https://github.com/zeux/meshoptimizer), [Zstandard](https://github.com/facebook/zstd)
+- [GoogleTest](https://github.com/google/googletest), [Tracy](https://github.com/wolfpld/tracy), [GLM](https://github.com/g-truc/glm)
