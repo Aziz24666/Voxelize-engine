@@ -1,5 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
 
+cmake_policy(SET CMP0091 NEW)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
 project(VoxelizeEngine VERSION 0.1.0 LANGUAGES CXX)
 
 include(CTest)

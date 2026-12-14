@@ -62,7 +62,15 @@ jobs:
       - name: Configure (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window
+        run: |
+          if cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window > configure.log 2>&1; then
+            tail -n 40 configure.log
+          else
+            status=$?
+            tail -n 80 configure.log
+            if [ -f build/vcpkg-manifest-install.log ]; then tail -n 160 build/vcpkg-manifest-install.log; fi
+            exit "$status"
+          fi
 
       - name: Configure (Windows)
         if: runner.os == 'Windows'
