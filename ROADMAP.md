@@ -4,8 +4,8 @@ Status follows working, verified behavior. A planned subsystem is not complete b
 
 ## Current progress
 
-- **Phase 0 — Research and architectural planning:** design and decisions recorded in ARCHITECTURE.md and THIRD_PARTY.md; benchmark targets and method defined. Renderer selection remains gated on a representative comparison.
-- **Phase 1 — Core foundation:** implementation in progress. SDL3, logging, assertion, timing, PMR tracking, Taskflow, error handling, CMake, tests, and CI are awaiting Windows/Linux Actions verification.
+- **Phase 0 — Research and architectural planning:** initial design and dependency decisions recorded in ARCHITECTURE.md and THIRD_PARTY.md; benchmark targets and method defined. Renderer selection remains gated on a representative comparison.
+- **Phase 1 — Core foundation:** implemented and verified by GitHub Actions on Windows x64 and Ubuntu 22.04 x64. SDL3 window/headless event loop, logging, assertions, time, PMR tracking, Taskflow jobs, status handling, CMake, tests, and headless smoke checks pass. v0.1.0 packaging/release is pending its tag workflow.
 - **Phase 2 — Performance infrastructure:** not started. Define hardware detection, budgets, diagnostics, profiling, and scheduling policy.
 - **Phase 3 — ECS and gameplay foundation:** not started. Compare Flecs and EnTT against engine handles, persistence, query cost, and C# access.
 - **Phase 4 — Renderer integration prototype:** not started. Compare Diligent Engine + DiligentFX with Filament using the same chunk/mesh scene.
@@ -28,4 +28,4 @@ Status follows working, verified behavior. A planned subsystem is not complete b
 
 ## Release rule
 
-Every version tag named v* runs the complete Windows x64 and Linux x64 build, test, headless smoke, and package pipeline. The release job publishes both platform archives only after both matrix builds succeed. Use RELEASING.md.
+Every version tag named v* runs the Windows x64 and Linux x64 build, test, headless smoke, and package pipeline. The release job publishes both platform archives only after both matrix builds succeed. Use RELEASING.md.
