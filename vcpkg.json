@@ -1,0 +1,17 @@
+{
+  "name": "voxelize-engine",
+  "version-string": "0.1.0",
+  "builtin-baseline": "c39b22bc74a36dae0ef11bca5469568f638a789b",
+  "dependencies": [
+    "gtest",
+    {
+      "name": "sdl3",
+      "default-features": false,
+      "features": [
+        "wayland",
+        "x11"
+      ]
+    },
+    "taskflow"
+  ]
+}

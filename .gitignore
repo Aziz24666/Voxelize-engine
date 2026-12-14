@@ -1,0 +1,8 @@
+/build/
+/cmake-build-*/
+/vcpkg_installed/
+/dist/
+/.vs/
+/.idea/
+*.user
+*.suo

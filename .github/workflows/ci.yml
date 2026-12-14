@@ -1,0 +1,134 @@
+name: Build, test, and release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: engine-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    name: ${{ matrix.platform }} build and test
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-22.04
+            triplet: x64-linux
+            asset: voxelize-linux-x64
+          - platform: windows-x64
+            os: windows-2022
+            triplet: x64-windows-static
+            asset: voxelize-windows-x64
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v7
+
+      - name: Bootstrap pinned vcpkg (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" checkout c39b22bc74a36dae0ef11bca5469568f638a789b
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Bootstrap pinned vcpkg (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP 'vcpkg'
+          git clone --filter=blob:none https://github.com/microsoft/vcpkg.git $root
+          git -C $root checkout c39b22bc74a36dae0ef11bca5469568f638a789b
+          & (Join-Path $root 'bootstrap-vcpkg.bat') -disableMetrics
+          Add-Content -Path $env:GITHUB_ENV -Value "VCPKG_ROOT=$root"
+
+      - name: Configure (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
+
+      - name: Configure (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run native tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Headless application smoke check (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ./build/bin/voxelize_editor --headless --frames 3
+
+      - name: Headless application smoke check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\build\bin\Release\voxelize_editor.exe --headless --frames 3
+
+      - name: Stage release package (Linux)
+        if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          ASSET_NAME: ${{ matrix.asset }}
+        run: |
+          cmake --install build --prefix dist/staging
+          mkdir -p dist
+          tar -C dist/staging -czf "dist/$ASSET_NAME.tar.gz" .
+
+      - name: Stage release package (Windows)
+        if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
+        shell: pwsh
+        env:
+          ASSET_NAME: ${{ matrix.asset }}
+        run: |
+          cmake --install build --config Release --prefix dist/staging
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Compress-Archive -Path dist/staging/* -DestinationPath "dist/$env:ASSET_NAME.zip" -Force
+
+      - name: Upload release package
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v6
+        with:
+          name: package-${{ matrix.platform }}
+          path: dist/${{ matrix.asset }}.*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    name: Publish Windows and Linux release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build-and-test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download platform packages
+        uses: actions/download-artifact@v8
+        with:
+          pattern: package-*
+          path: dist
+          merge-multiple: true
+
+      - name: Create release and upload both assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/voxelize-windows-x64.zip dist/voxelize-linux-x64.tar.gz --clobber

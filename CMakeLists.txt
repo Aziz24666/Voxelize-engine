@@ -1,0 +1,83 @@
+cmake_minimum_required(VERSION 3.21)
+
+project(VoxelizeEngine VERSION 0.1.0 LANGUAGES CXX)
+
+include(CTest)
+include(GNUInstallDirs)
+
+option(VOXELIZE_BUILD_TESTS "Build native unit tests" ${BUILD_TESTING})
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+find_package(SDL3 CONFIG REQUIRED)
+find_path(TASKFLOW_INCLUDE_DIR NAMES taskflow/taskflow.hpp REQUIRED)
+
+add_library(voxelize_core
+    src/engine/core/assert.cpp
+    src/engine/core/frame_clock.cpp
+    src/engine/core/logger.cpp
+    src/engine/core/memory_resource.cpp
+)
+target_include_directories(voxelize_core PUBLIC src/engine)
+target_compile_definitions(voxelize_core PUBLIC VOXELIZE_VERSION="${PROJECT_VERSION}")
+
+add_library(voxelize_jobs src/engine/jobs/job_system.cpp)
+target_include_directories(voxelize_jobs PUBLIC src/engine)
+target_include_directories(voxelize_jobs SYSTEM PUBLIC "${TASKFLOW_INCLUDE_DIR}")
+target_link_libraries(voxelize_jobs PUBLIC voxelize_core)
+
+add_library(voxelize_platform_sdl src/engine/platform/sdl_application.cpp)
+target_include_directories(voxelize_platform_sdl PUBLIC src/engine)
+target_link_libraries(voxelize_platform_sdl PUBLIC voxelize_core SDL3::SDL3)
+
+add_executable(voxelize_editor src/app/main.cpp)
+target_link_libraries(voxelize_editor PRIVATE
+    voxelize_core
+    voxelize_jobs
+    voxelize_platform_sdl
+)
+set_target_properties(voxelize_editor PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+
+function(voxelize_enable_warnings target)
+    if(MSVC)
+        target_compile_options(${target} PRIVATE /W4 /permissive-)
+    else()
+        target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+endfunction()
+
+voxelize_enable_warnings(voxelize_core)
+voxelize_enable_warnings(voxelize_jobs)
+voxelize_enable_warnings(voxelize_platform_sdl)
+voxelize_enable_warnings(voxelize_editor)
+
+if(VOXELIZE_BUILD_TESTS)
+    find_package(GTest CONFIG REQUIRED)
+
+    add_executable(voxelize_tests tests/core_tests.cpp)
+    target_link_libraries(voxelize_tests PRIVATE
+        voxelize_core
+        voxelize_jobs
+        GTest::gtest_main
+    )
+    set_target_properties(voxelize_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    voxelize_enable_warnings(voxelize_tests)
+
+    add_test(NAME voxelize_native_tests COMMAND voxelize_tests)
+endif()
+
+install(TARGETS voxelize_editor RUNTIME DESTINATION .)
+install(FILES
+    README.md
+    ARCHITECTURE.md
+    THIRD_PARTY.md
+    NOTICE.md
+    RELEASING.md
+    DESTINATION .
+)

@@ -1,0 +1,33 @@
+# Voxelize Engine
+
+A C++20 engine foundation for a low-end-first voxel sandbox game engine with planned C# game development support. This repository is being built in small, verified milestones.
+
+## Current state
+
+The executable opens an SDL3 window, handles quit/Escape input, and supports a headless smoke mode. The native foundation includes status values, logging, assertions, frame timing, an opt-in PMR memory tracker, and a Taskflow job runner. There is no renderer, voxel world, C# runtime, or editor yet.
+
+See PROJECT_STATUS.md for verification and known limitations, ROADMAP.md for milestones, ARCHITECTURE.md for design, and THIRD_PARTY.md / NOTICE.md for dependencies and licenses.
+
+## Build locally
+
+Install a C++20 toolchain, CMake, Git, and platform build prerequisites. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
+
+Windows PowerShell:
+
+    cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
+    cmake --build build --config Release
+    ctest --test-dir build -C Release --output-on-failure
+    .\build\bin\Release\voxelize_editor.exe --headless --frames 3
+
+Linux:
+
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux
+    cmake --build build --parallel
+    ctest --test-dir build --output-on-failure
+    ./build/bin/voxelize_editor --headless --frames 3
+
+The first CMake configuration downloads the pinned packages and can take several minutes. For a visible window, run voxelize_editor without --headless from a desktop session.
+
+## Build and release automation
+
+GitHub Actions builds, tests, and smoke-runs on Windows and Linux. Pushing a version tag such as v0.1.0 runs the same checks, packages both platforms, and publishes a GitHub Release after both packages pass.

@@ -1,8 +1,8 @@
 # Third-party technology evaluation
 
 **Reviewed:** 14 December 2026  
-**Repository:** `Aziz24666/Voxelize-engine` (private; default branch `main`; initially empty)  
-**Purpose:** choose integration candidates for a low-end-first, C++/C#, Windows/Linux voxel engine. This is a dated research record, not a claim that any dependency has been integrated. Pin exact tags/commits and audit transitive licenses before shipping.
+**Repository:** `Aziz24666/Voxelize-engine` (private; default branch `main`)  
+**Purpose:** choose integration candidates for a low-end-first, C++/C#, Windows/Linux voxel engine. This is a dated research record. Current integration status is recorded below. Pin exact tags/commits and audit transitive licenses before shipping.
 
 ## Short recommendations
 
@@ -19,6 +19,14 @@
 | Jobs | Prototype **Taskflow** for task dependencies | Keep streaming priority, cancellation, resource budgets, and frame deadlines in engine-owned scheduling policy. |
 | Assets | **KTX2/Basis Universal**, **meshoptimizer**, and **FlatBuffers** as candidates | Use importers as offline/editor tools; retain a compact versioned custom voxel chunk payload. Evaluate Zstandard for that payload. |
 | Tests/profiling/math | **GoogleTest**, **Tracy**, **GLM** | Keep test/profiler out of shipping runtime where possible; avoid forcing AVX/SIMD paths on older CPUs. |
+
+
+## Phase 1 dependency adoption
+
+The Phase 1 build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
+
+Renderer, ECS, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates below remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
+
 
 ## Renderer: Diligent Engine vs Filament vs bgfx
 

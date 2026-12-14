@@ -1,0 +1,106 @@
+# Engine architecture
+
+**Status:** initial design, Phase 0. Decisions are provisional until validated against representative voxel workloads.  
+**Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
+**Current implementation:** native Phase 1 foundation only. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
+
+## Design constraints
+
+1. Keep low-end laptops usable: 2 CPU cores / 4 threads, 8 GiB RAM, integrated graphics or a low-end discrete GPU are the reference class.
+2. Store voxel data in chunk-oriented structures. Do not represent individual voxels as ECS entities.
+3. Keep frame-critical work bounded. Background work must be admitted through shared engine-owned budgets and priority policy.
+4. Keep C++ and third-party types out of the public C# API. Use generation-checked handles and batched calls.
+5. Keep rendering capabilities optional and capability-driven. Rasterization and low-cost fallbacks remain the baseline.
+6. Measure before selecting heavyweight renderer, physics, ECS, or audio integrations.
+
+## Provisional technology baseline
+
+- **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
+- **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
+- **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
+- **GoogleTest 1.18.0:** test-only dependency.
+- **.NET 10:** planned managed gameplay runtime. Native hosting will use supported nethost/hostfxr APIs after the engine API and handle model stabilize.
+- **Diligent Engine + DiligentFX:** lead renderer prototype. Compare with Filament on the same representative scene before committing. Neither is integrated yet.
+- **Flecs, Jolt, miniaudio, RmlUi, Dear ImGui, ozz-animation, BehaviorTree.CPP, FlatBuffers, KTX2, meshoptimizer, Zstandard, and Tracy:** candidates recorded in THIRD_PARTY.md; select each at its milestone rather than importing everything up front.
+
+All package versions are pinned by the vcpkg baseline in vcpkg.json. SDL's Linux window features are explicitly enabled for X11 and Wayland; optional audio features are deferred.
+
+## Module boundaries and dependency direction
+
+```mermaid
+graph TD
+  App[Application composition] --> Core[Core]
+  App --> Platform[Platform: SDL]
+  App --> Jobs[Jobs]
+  App --> Runtime[Engine runtime]
+  Runtime --> Core
+  Runtime --> Jobs
+  Platform --> Core
+  Jobs --> Core
+  World[World and voxel data] --> Core
+  World --> Jobs
+  Renderer[Renderer interface and backend] --> Core
+  Renderer --> Platform
+  Renderer --> Jobs
+  Gameplay[Gameplay and ECS] --> Core
+  Gameplay --> World
+  Gameplay --> Simulation[Physics, audio, AI, animation]
+  Simulation --> Core
+  Simulation --> Jobs
+  Managed[C# API and .NET host] --> Gameplay
+  Editor[Editor and tools] --> Runtime
+  Editor --> Renderer
+```
+
+The graph describes intended dependencies, not current implementation. Voxel storage and mesh generation feed a renderer-facing interface; world storage does not depend on a renderer backend. Platform and vendor SDK types stay in adapter modules. The editor will consume runtime public APIs and will not become a dependency of shipped games.
+
+## Native core and managed boundary
+
+Native modules own performance-critical work and native resources. C# will be the primary gameplay authoring language. A C++ bootstrap will locate hostfxr through nethost, initialize the configured runtime, and call a narrow managed entrypoint. Exposed calls will use a versioned C ABI, blittable values, generation-checked entity/resource handles, and batch commands; ordinary scripts will not receive unmanaged pointers.
+
+Script lifecycle, exception reporting, serialization, and development reload are later milestones. Reload must recreate script instances through a collectible AssemblyLoadContext only when all managed references can be released; otherwise the editor will request a safe restart. This is a design, not implemented behavior.
+
+## Renderer decision and interface
+
+Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. The first comparison prototype should draw one voxel chunk and one instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Compare Diligent Engine + DiligentFX with Filament on both available GPUs and record clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
+
+The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
+
+## Voxel world and streaming
+
+World data is hierarchical: world → regions → streaming cells → chunks. Chunk voxel storage, generated mesh data, collision data, and ordinary game entities have separate lifetimes. A voxel chunk uses compact palette/index storage and versioned persistence; its exact layout will be benchmarked before it is frozen.
+
+A shared resource coordinator will reserve memory before work is scheduled, prioritize requests by player/editor relevance and movement, cancel obsolete work, and throttle uploads/saves. Generation, meshing, and I/O run in background jobs; the main thread consumes bounded completions. Distant regions may move to simplified representations. Meshes and conventional assets coexist with voxel terrain through the renderer interface.
+
+## Performance management
+
+The shared coordinator will track CPU time, queued work, memory, GPU resources when available, and per-subsystem budgets. It may reduce quality or defer work under pressure, but must not let unrelated subsystems fight over an untracked shared budget. Taskflow supplies execution mechanics only; engine policy remains project-owned.
+
+### Provisional acceptance targets
+
+These are goals for a defined release build and reference scene, not measurements or current guarantees:
+
+- Low profile: sustain 30 frames/s at 1280×720 on the reference laptop without ray tracing.
+- Main-thread CPU work: p95 at or below 8 ms in the steady reference scene.
+- Empty editor/runtime process: working set at or below 512 MiB after startup and warm-up.
+- Loaded reference scene: working set at or below 1.5 GiB on the 8 GiB reference machine.
+- Default job workers: leave at least one hardware thread for the foreground; cap the automatic worker count at eight until measurements justify a different policy.
+- Background generation, loading, and saving must not block the foreground thread on disk or task completion.
+
+The voxel scene fixture, view distance, and asset set must be fixed before results are compared. If a target proves inappropriate, record measurements and revise it explicitly.
+
+### Benchmark method
+
+Use release builds; record OS, compiler, GPU/driver, CPU, memory, display resolution, power mode, and engine commit. Warm the scene for two minutes, then collect five one-minute runs with a fixed seed, camera path, view distance, quality profile, and 1280×720 output. Report average and p50/p95/p99 frame time, main-thread and worker CPU time, GPU time, peak process memory, queued jobs, streaming stalls, and chunk load latency. Compare like-for-like builds and keep baseline raw data with the report. The initial foundation has no renderer or world scene, so no performance result is claimed.
+
+## Repository layout
+
+- src/engine/core: status, logging, assertions, time, memory.
+- src/engine/jobs: job execution adapter.
+- src/engine/platform: SDL window and input adapter.
+- src/engine/renderer, world, gameplay, simulation, assets, tools: add when a real milestone needs them.
+- src/app: executable entry point and composition.
+- tests: automated native tests, separate from runtime targets.
+- Root Markdown files: design, status, contributor workflow, dependency and license records.
+
+Do not create placeholder source trees. Add a module when it has working behavior and tests or a demonstrable integration.
