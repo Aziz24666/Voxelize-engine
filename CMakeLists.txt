@@ -32,13 +32,13 @@ add_library(voxelize_platform_sdl src/engine/platform/sdl_application.cpp)
 target_include_directories(voxelize_platform_sdl PUBLIC src/engine)
 target_link_libraries(voxelize_platform_sdl PUBLIC voxelize_core SDL3::SDL3)
 
-add_executable(voxelize_editor src/app/main.cpp)
-target_link_libraries(voxelize_editor PRIVATE
+add_executable(voxelize_app src/app/main.cpp)
+target_link_libraries(voxelize_app PRIVATE
     voxelize_core
     voxelize_jobs
     voxelize_platform_sdl
 )
-set_target_properties(voxelize_editor PROPERTIES
+set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
@@ -53,7 +53,7 @@ endfunction()
 voxelize_enable_warnings(voxelize_core)
 voxelize_enable_warnings(voxelize_jobs)
 voxelize_enable_warnings(voxelize_platform_sdl)
-voxelize_enable_warnings(voxelize_editor)
+voxelize_enable_warnings(voxelize_app)
 
 if(VOXELIZE_BUILD_TESTS)
     find_package(GTest CONFIG REQUIRED)
@@ -72,7 +72,7 @@ if(VOXELIZE_BUILD_TESTS)
     add_test(NAME voxelize_native_tests COMMAND voxelize_tests)
 endif()
 
-install(TARGETS voxelize_editor RUNTIME DESTINATION .)
+install(TARGETS voxelize_app RUNTIME DESTINATION .)
 install(FILES
     README.md
     ARCHITECTURE.md

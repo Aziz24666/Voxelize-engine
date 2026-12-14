@@ -21,9 +21,9 @@ private:
     [[nodiscard]] bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override;
 
     std::pmr::memory_resource* upstream_;
-    std::atomic_size_t live_bytes_{0};
-    std::atomic_size_t peak_bytes_{0};
-    std::atomic_size_t outstanding_allocations_{0};
+    std::atomic<std::size_t> live_bytes_{0};
+    std::atomic<std::size_t> peak_bytes_{0};
+    std::atomic<std::size_t> outstanding_allocations_{0};
 };
 
 } // namespace voxelize::core

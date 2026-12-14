@@ -78,12 +78,12 @@ jobs:
       - name: Headless application smoke check (Linux)
         if: runner.os == 'Linux'
         shell: bash
-        run: ./build/bin/voxelize_editor --headless --frames 3
+        run: ./build/bin/voxelize_app --headless --frames 3
 
       - name: Headless application smoke check (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\build\bin\Release\voxelize_editor.exe --headless --frames 3
+        run: .\build\bin\Release\voxelize_app.exe --headless --frames 3
 
       - name: Stage release package (Linux)
         if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')

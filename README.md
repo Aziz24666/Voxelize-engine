@@ -17,16 +17,16 @@ Windows PowerShell:
     cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
     cmake --build build --config Release
     ctest --test-dir build -C Release --output-on-failure
-    .\build\bin\Release\voxelize_editor.exe --headless --frames 3
+    .\build\bin\Release\voxelize_app.exe --headless --frames 3
 
 Linux:
 
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-linux -DVCPKG_MANIFEST_FEATURES=linux-window
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
-    ./build/bin/voxelize_editor --headless --frames 3
+    ./build/bin/voxelize_app --headless --frames 3
 
-The first CMake configuration downloads the pinned packages and can take several minutes. For a visible window, run voxelize_editor without --headless from a desktop session.
+The first CMake configuration downloads the pinned packages and can take several minutes. For a visible window, run voxelize_app without --headless from a desktop session.
 
 ## Build and release automation
 
