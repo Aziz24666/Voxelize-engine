@@ -2,7 +2,7 @@
 
 **Released version:** 0.2.0
 
-**Current milestone:** Phase 2 — Performance infrastructure (implemented, tested, and released)
+**Current milestone:** Phase 3 — ECS and gameplay foundation (in development)
 
 **Last updated:** 2026-12-15
 
@@ -19,6 +19,8 @@
 - Shared per-pool memory reservation limits with move-only RAII reservations and synchronized snapshots.
 - Shared automatic worker-count policy, capped at eight workers while leaving one logical core available.
 - Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
+- Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
+- EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
 
 ## Verification and release
 
@@ -43,3 +45,4 @@
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.
 - Memory reservations are opt-in policy accounting; allocations are not intercepted, and no current subsystem reserves memory yet.
 - Hardware detection covers logical CPUs and installed RAM only; available RAM, GPU capabilities, and GPU memory await later platform/renderer work.
+- The ECS currently supports only transform and velocity components; there is no scene hierarchy, C ABI, C# API, or chunk integration.

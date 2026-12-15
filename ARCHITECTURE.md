@@ -2,7 +2,7 @@
 
 **Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** Phase 1 native foundation plus Phase 2 performance infrastructure. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
+**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has an experimental ECS/gameplay slice in development. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
 
 ## Design constraints
 
@@ -18,6 +18,8 @@
 - **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
 - **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
 - **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
+- **Flecs 4.2.0:** experimental ECS backend behind the engine-owned `EntityWorld` API. Do not expose Flecs IDs or types to gameplay callers.
+- **EnTT 4.0.0:** test-only query comparison candidate. Select the long-term backend only after equivalent handle, persistence, query, and C ABI workloads are evaluated.
 - **GoogleTest 1.18.0:** test-only dependency.
 - **.NET 10:** planned managed gameplay runtime. Native hosting will use supported nethost/hostfxr APIs after the engine API and handle model stabilize.
 - **Diligent Engine + DiligentFX:** lead renderer prototype. Compare with Filament on the same representative scene before committing. Neither is integrated yet.
@@ -59,6 +61,14 @@ The graph describes intended dependencies, not current implementation. Voxel sto
 Native modules own performance-critical work and native resources. C# will be the primary gameplay authoring language. A C++ bootstrap will locate hostfxr through nethost, initialize the configured runtime, and call a narrow managed entrypoint. Exposed calls will use a versioned C ABI, blittable values, generation-checked entity/resource handles, and batch commands; ordinary scripts will not receive unmanaged pointers.
 
 Script lifecycle, exception reporting, serialization, and development reload are later milestones. Reload must recreate script instances through a collectible AssemblyLoadContext only when all managed references can be released; otherwise the editor will request a safe restart. This is a design, not implemented behavior.
+
+## ECS and gameplay foundation
+
+`EntityWorld` currently uses Flecs behind a PImpl boundary. Public handles contain only a 32-bit slot index and 32-bit generation; persistent IDs and component values are engine-owned. Handles are scoped to one world and become invalid when a slot is destroyed or that world loads a replacement snapshot. The struct has a fixed eight-byte layout suitable for later C ABI transfer, but no C ABI or C# API exists yet.
+
+The first components are `Transform` and `Velocity`; `Update` integrates matching entities. Snapshot format version 1 is an engine-owned little-endian format containing stable IDs, component flags, and supported component values. It does not serialize Flecs internals, and it is not a generic scene/save system. Voxel data remains in chunk storage rather than ECS entities.
+
+EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compares a matching 20,000-entity transform/velocity update query against the Flecs-backed engine API. These hosted-runner timings are informational and do not select a production backend; run the same workload on the reference low-end laptop and compare lifecycle/persistence and managed-boundary costs before deciding.
 
 ## Renderer decision and interface
 

@@ -4,9 +4,12 @@
 #include "core/performance_profile.hpp"
 #include "core/resource_budget.hpp"
 #include "core/status.hpp"
+#include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
 
 #include <gtest/gtest.h>
+
+#include <entt/entt.hpp>
 
 #include <atomic>
 #include <array>
@@ -129,4 +132,99 @@ TEST(FrameProfilerTests, ReportsRollingFrameTimePercentiles) {
     EXPECT_NEAR(snapshot.p50_seconds, 0.002, 1e-9);
     EXPECT_NEAR(snapshot.p95_seconds, 0.004, 1e-9);
     EXPECT_NEAR(snapshot.p99_seconds, 0.004, 1e-9);
+}
+
+TEST(EntityWorldTests, RejectsStaleHandlesAfterSlotReuse) {
+    voxelize::gameplay::EntityWorld world;
+    const auto first = world.CreateEntity();
+    ASSERT_TRUE(first.IsValid());
+    ASSERT_TRUE(world.IsAlive(first));
+    ASSERT_TRUE(world.DestroyEntity(first));
+
+    const auto second = world.CreateEntity();
+    ASSERT_TRUE(second.IsValid());
+    EXPECT_EQ(second.index, first.index);
+    EXPECT_GT(second.generation, first.generation);
+    EXPECT_FALSE(world.IsAlive(first));
+    EXPECT_FALSE(world.DestroyEntity(first));
+    EXPECT_TRUE(world.IsAlive(second));
+}
+
+TEST(EntityWorldTests, UpdatesAndRoundTripsVersionedEngineSnapshot) {
+    voxelize::gameplay::EntityWorld world;
+    const auto moving = world.CreateEntity();
+    const auto stationary = world.CreateEntity();
+    ASSERT_TRUE(world.SetTransform(moving, {1.0f, 2.0f, 3.0f}));
+    ASSERT_TRUE(world.SetVelocity(moving, {2.0f, -1.0f, 0.5f}));
+    ASSERT_TRUE(world.SetTransform(stationary, {9.0f, 8.0f, 7.0f}));
+    const auto removed = world.CreateEntity();
+    const auto removed_id = world.GetPersistentId(removed);
+    ASSERT_TRUE(removed_id.has_value());
+    ASSERT_TRUE(world.DestroyEntity(removed));
+    const auto moving_id = world.GetPersistentId(moving);
+    ASSERT_TRUE(moving_id.has_value());
+
+    EXPECT_TRUE(world.Update(0.5f));
+    const auto updated = world.GetTransform(moving);
+    ASSERT_TRUE(updated.has_value());
+    EXPECT_FLOAT_EQ(updated->x, 2.0f);
+    EXPECT_FLOAT_EQ(updated->y, 1.5f);
+    EXPECT_FLOAT_EQ(updated->z, 3.25f);
+    EXPECT_FALSE(world.Update(-1.0f));
+
+    const auto bytes = world.SaveSnapshot();
+    voxelize::gameplay::EntityWorld restored;
+    const auto old_restored_handle = restored.CreateEntity();
+    ASSERT_TRUE(restored.LoadSnapshot(bytes));
+    EXPECT_FALSE(restored.IsAlive(old_restored_handle));
+    EXPECT_EQ(restored.EntityCount(), 2U);
+
+    const auto restored_moving = restored.FindByPersistentId(*moving_id);
+    ASSERT_TRUE(restored_moving.has_value());
+    const auto restored_transform = restored.GetTransform(*restored_moving);
+    ASSERT_TRUE(restored_transform.has_value());
+    EXPECT_FLOAT_EQ(restored_transform->x, 2.0f);
+    EXPECT_FLOAT_EQ(restored_transform->y, 1.5f);
+    EXPECT_FLOAT_EQ(restored_transform->z, 3.25f);
+
+    const auto next = restored.CreateEntity();
+    const auto next_id = restored.GetPersistentId(next);
+    ASSERT_TRUE(next_id.has_value());
+    EXPECT_EQ(next_id->value, removed_id->value + 1);
+}
+
+TEST(EntityWorldTests, RejectsCorruptSnapshotsWithoutMutatingTheWorld) {
+    voxelize::gameplay::EntityWorld source;
+    const auto entity = source.CreateEntity();
+    ASSERT_TRUE(source.SetTransform(entity, {1.0f, 2.0f, 3.0f}));
+    auto bytes = source.SaveSnapshot();
+    ASSERT_GT(bytes.size(), 4U);
+    bytes[4] = std::byte{0x7f};
+
+    voxelize::gameplay::EntityWorld target;
+    const auto existing = target.CreateEntity();
+    const auto result = target.LoadSnapshot(bytes);
+    EXPECT_FALSE(result);
+    EXPECT_TRUE(target.IsAlive(existing));
+    EXPECT_EQ(target.EntityCount(), 1U);
+}
+
+TEST(EntityBackendCandidateTests, EnTTUsesTheSameEngineOwnedComponentTypes) {
+    entt::registry registry;
+    const entt::entity entity = registry.create();
+    registry.emplace<voxelize::gameplay::Transform>(entity, 1.0f, 2.0f, 3.0f);
+    registry.emplace<voxelize::gameplay::Velocity>(entity, 1.0f, 0.0f, -1.0f);
+
+    registry.view<voxelize::gameplay::Transform, voxelize::gameplay::Velocity>().each(
+        [](voxelize::gameplay::Transform& transform,
+           const voxelize::gameplay::Velocity& velocity) {
+            transform.x += velocity.x;
+            transform.y += velocity.y;
+            transform.z += velocity.z;
+        });
+
+    const auto& transform = registry.get<voxelize::gameplay::Transform>(entity);
+    EXPECT_FLOAT_EQ(transform.x, 2.0f);
+    EXPECT_FLOAT_EQ(transform.y, 2.0f);
+    EXPECT_FLOAT_EQ(transform.z, 2.0f);
 }

@@ -3,6 +3,7 @@
 #include "core/logger.hpp"
 #include "core/performance_profile.hpp"
 #include "core/resource_budget.hpp"
+#include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
 #include "platform/hardware_detection.hpp"
 #include "platform/sdl_application.hpp"
@@ -106,6 +107,7 @@ int main(int argc, char** argv) {
         voxelize::core::SelectPerformanceProfile(hardware, requested_tier);
     voxelize::core::ResourceBudgetManager budgets(profile.pool_budgets);
     voxelize::jobs::JobSystem profiled_jobs(profile.worker_count);
+    voxelize::gameplay::EntityWorld entities;
     voxelize::core::FrameClock clock;
     voxelize::core::FrameProfiler frame_profiler;
     voxelize::core::Log(
@@ -120,6 +122,11 @@ int main(int argc, char** argv) {
         running = !input.quit_requested && !input.escape_pressed;
         const double delta_seconds = clock.TickSeconds();
         frame_profiler.RecordFrame(delta_seconds);
+        const auto entity_status = entities.Update(static_cast<float>(delta_seconds));
+        if (!entity_status) {
+            voxelize::core::Log(voxelize::core::LogLevel::Critical, entity_status.Message());
+            return 1;
+        }
 
         ++completed_frames;
         if (running) {

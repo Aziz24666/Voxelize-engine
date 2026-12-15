@@ -21,11 +21,13 @@
 | Tests/profiling/math | **GoogleTest**, **Tracy**, **GLM** | Keep test/profiler out of shipping runtime where possible; avoid forcing AVX/SIMD paths on older CPUs. |
 
 
-## Phase 1 dependency adoption
+## Current dependency adoption
 
 The Phase 1 build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
 
-Renderer, ECS, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates below remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
+The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
+
+Renderer, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
 
 
 ## Renderer: Diligent Engine vs Filament vs bgfx
@@ -63,6 +65,8 @@ Use **miniaudio** as the simpler cross-platform device/playback/mixing baseline 
 **Flecs** is the stronger feature-rich prototype: C99 core with C++17 API, relationships, query/observer facilities, reflection/add-ons, and a C boundary that can help interop. MIT. **EnTT** is a smaller, header-only, sparse-set C++ ECS with MIT licensing and C++20 alignment; it may be simpler for a lean engine. Neither solves managed lifecycle, durable serialization, scene undo, or editor object handles automatically.
 
 Prototype both only against one workload: actor creation/destruction, query iteration, relationship traversal, snapshot/save, C# handle access, and compile time. Select one and hide its identifiers behind generation-checked engine handles. Voxel data remains specialized chunk storage.
+
+The current pinned baseline resolves Flecs 4.2.0 and EnTT 4.0.0. EnTT 4.0 requires C++20 and raises its CMake build requirement to 3.28. The current prototype uses Flecs behind `EntityWorld::Impl`; EnTT is test-only. GitHub Actions compares a 20,000-entity Transform/Velocity update query, but those hosted-runner numbers are informational. Do not treat them as a hardware selection result; repeat the comparison on the reference low-end laptop and include lifecycle, persistence, memory, compile, and C ABI costs before finalizing the backend.
 
 ### Jolt vs PhysX
 

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.21)
+cmake_minimum_required(VERSION 3.28)
 
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -15,6 +15,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL3 CONFIG REQUIRED)
+find_package(flecs CONFIG REQUIRED)
 find_path(TASKFLOW_INCLUDE_DIR NAMES taskflow/taskflow.hpp REQUIRED)
 
 add_library(voxelize_core
@@ -34,6 +35,15 @@ target_include_directories(voxelize_jobs PUBLIC src/engine)
 target_include_directories(voxelize_jobs SYSTEM PUBLIC "${TASKFLOW_INCLUDE_DIR}")
 target_link_libraries(voxelize_jobs PUBLIC voxelize_core)
 
+add_library(voxelize_gameplay
+    src/engine/gameplay/entity_world.cpp
+)
+target_include_directories(voxelize_gameplay PUBLIC src/engine)
+target_link_libraries(voxelize_gameplay PUBLIC
+    voxelize_core
+    $<IF:$<TARGET_EXISTS:flecs::flecs>,flecs::flecs,flecs::flecs_static>
+)
+
 add_library(voxelize_platform_sdl
     src/engine/platform/hardware_detection.cpp
     src/engine/platform/sdl_application.cpp
@@ -45,6 +55,7 @@ add_executable(voxelize_app src/app/main.cpp)
 target_link_libraries(voxelize_app PRIVATE
     voxelize_core
     voxelize_jobs
+    voxelize_gameplay
     voxelize_platform_sdl
 )
 set_target_properties(voxelize_app PROPERTIES
@@ -61,16 +72,20 @@ endfunction()
 
 voxelize_enable_warnings(voxelize_core)
 voxelize_enable_warnings(voxelize_jobs)
+voxelize_enable_warnings(voxelize_gameplay)
 voxelize_enable_warnings(voxelize_platform_sdl)
 voxelize_enable_warnings(voxelize_app)
 
 if(VOXELIZE_BUILD_TESTS)
     find_package(GTest CONFIG REQUIRED)
+    find_package(EnTT CONFIG REQUIRED)
 
     add_executable(voxelize_tests tests/core_tests.cpp)
     target_link_libraries(voxelize_tests PRIVATE
         voxelize_core
         voxelize_jobs
+        voxelize_gameplay
+        EnTT::EnTT
         GTest::gtest_main
     )
     set_target_properties(voxelize_tests PROPERTIES
@@ -79,6 +94,16 @@ if(VOXELIZE_BUILD_TESTS)
     voxelize_enable_warnings(voxelize_tests)
 
     add_test(NAME voxelize_native_tests COMMAND voxelize_tests)
+
+    add_executable(voxelize_ecs_comparison tests/ecs_comparison.cpp)
+    target_link_libraries(voxelize_ecs_comparison PRIVATE
+        voxelize_gameplay
+        EnTT::EnTT
+    )
+    set_target_properties(voxelize_ecs_comparison PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+    )
+    voxelize_enable_warnings(voxelize_ecs_comparison)
 endif()
 
 install(TARGETS voxelize_app RUNTIME DESTINATION .)

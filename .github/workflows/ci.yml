@@ -83,6 +83,16 @@ jobs:
       - name: Run native tests
         run: ctest --test-dir build -C Release --output-on-failure
 
+      - name: Compare ECS update queries (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: ./build/bin/voxelize_ecs_comparison
+
+      - name: Compare ECS update queries (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\build\bin\Release\voxelize_ecs_comparison.exe
+
       - name: Headless application smoke check (Linux)
         if: runner.os == 'Linux'
         shell: bash

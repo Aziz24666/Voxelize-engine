@@ -4,7 +4,7 @@ A C++20 engine foundation for a low-end-first voxel sandbox game engine with pla
 
 ## Current state
 
-The executable opens an SDL3 window, handles quit/Escape input, and supports a headless smoke mode. The native foundation includes status values, logging, assertions, frame timing, an opt-in PMR memory tracker, and a Taskflow job runner. Phase 2 adds CPU/RAM detection, low/medium/high performance profiles, shared per-system memory reservations, and rolling frame-time diagnostics. There is no renderer, voxel world, C# runtime, or editor yet.
+The executable opens an SDL3 window, handles quit/Escape input, and supports a headless smoke mode. The native foundation includes status values, logging, assertions, frame timing, an opt-in PMR memory tracker, and a Taskflow job runner. Phase 2 adds CPU/RAM profiles, shared memory reservations, and frame-time diagnostics. Phase 3 is prototyping engine-owned entity handles, a Flecs-backed world, and versioned world snapshots; EnTT is test-only for query comparison. There is no renderer, voxel world, C# runtime, or editor yet.
 
 Run `voxelize_app --diagnostics` to print detected CPU/RAM, the selected profile, worker count, memory pool budgets and reservations, and average/p50/p95/p99 frame times. Use `--quality low|medium|high` to override automatic profile selection. Memory reservations are an engine policy API; subsystems must reserve before allocating for their usage to be accounted for. GPU and available-RAM detection await renderer/platform integration.
 
@@ -12,7 +12,7 @@ See PROJECT_STATUS.md for verification and known limitations, ROADMAP.md for mil
 
 ## Build locally
 
-Install a C++20 toolchain, CMake, Git, and platform build prerequisites. On Linux, install autoconf, autoconf-archive, automake, bison, flex, gettext, libtool, Ninja, pkg-config, the X11 development packages (libx11-dev, libxext-dev, libxrandr-dev, libxcursor-dev, libxfixes-dev, libxi-dev, libxss-dev, libxtst-dev), libxkbcommon-dev, libwayland-dev, wayland-protocols, libegl1-mesa-dev, libgl1-mesa-dev, and libgles2-mesa-dev for the selected SDL3 backends. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
+Install a C++20 toolchain, CMake 3.28 or newer, Git, and platform build prerequisites. On Linux, install autoconf, autoconf-archive, automake, bison, flex, gettext, libtool, Ninja, pkg-config, the X11 development packages (libx11-dev, libxext-dev, libxrandr-dev, libxcursor-dev, libxfixes-dev, libxi-dev, libxss-dev, libxtst-dev), libxkbcommon-dev, libwayland-dev, wayland-protocols, libegl1-mesa-dev, libgl1-mesa-dev, and libgles2-mesa-dev for the selected SDL3 backends. Bootstrap the pinned vcpkg baseline from the revision in vcpkg.json, then configure with that vcpkg toolchain.
 
 Windows PowerShell:
 
