@@ -28,22 +28,22 @@ find_program(VOXELIZE_GLSLANG_VALIDATOR
 )
 
 set(VOXELIZE_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
-set(VOXELIZE_VERTEX_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/triangle.vert.spv")
-set(VOXELIZE_FRAGMENT_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/triangle.frag.spv")
+set(VOXELIZE_VERTEX_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/voxel_scene.vert.spv")
+set(VOXELIZE_FRAGMENT_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/voxel_scene.frag.spv")
 add_custom_command(
     OUTPUT "${VOXELIZE_VERTEX_SHADER}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${VOXELIZE_SHADER_OUTPUT_DIR}"
     COMMAND "${VOXELIZE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.0
-        -o "${VOXELIZE_VERTEX_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/triangle.vert"
-    DEPENDS shaders/triangle.vert
+        -o "${VOXELIZE_VERTEX_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/voxel_scene.vert"
+    DEPENDS shaders/voxel_scene.vert
     VERBATIM
 )
 add_custom_command(
     OUTPUT "${VOXELIZE_FRAGMENT_SHADER}"
     COMMAND "${CMAKE_COMMAND}" -E make_directory "${VOXELIZE_SHADER_OUTPUT_DIR}"
     COMMAND "${VOXELIZE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.0
-        -o "${VOXELIZE_FRAGMENT_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/triangle.frag"
-    DEPENDS shaders/triangle.frag
+        -o "${VOXELIZE_FRAGMENT_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/voxel_scene.frag"
+    DEPENDS shaders/voxel_scene.frag
     VERBATIM
 )
 add_custom_target(voxelize_shaders DEPENDS
@@ -118,9 +118,9 @@ add_dependencies(voxelize_app voxelize_shaders)
 add_custom_command(TARGET voxelize_app POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:voxelize_app>/shaders"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${VOXELIZE_VERTEX_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/triangle.vert.spv"
+        "${VOXELIZE_VERTEX_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/voxel_scene.vert.spv"
     COMMAND "${CMAKE_COMMAND}" -E copy_if_different
-        "${VOXELIZE_FRAGMENT_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/triangle.frag.spv"
+        "${VOXELIZE_FRAGMENT_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/voxel_scene.frag.spv"
     VERBATIM
 )
 

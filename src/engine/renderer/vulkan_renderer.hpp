@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/frame_profiler.hpp"
 #include "core/status.hpp"
 #include "geometry/mesh_data.hpp"
 
@@ -49,6 +50,9 @@ public:
     [[nodiscard]] core::Status Render(
         std::span<const MeshHandle> visible_meshes,
         const CameraState& camera = {});
+    [[nodiscard]] bool GpuTimestampsAvailable() const noexcept;
+    [[nodiscard]] core::Status FinalizeGpuTimings();
+    [[nodiscard]] core::FrameTimingSnapshot GpuTimingSnapshot() const noexcept;
 
 private:
     struct Impl;

@@ -1,5 +1,6 @@
 #include "renderer/vulkan_renderer.hpp"
 
+#include "core/frame_profiler.hpp"
 #include "core/logger.hpp"
 
 #include <SDL3/SDL.h>
@@ -9,6 +10,7 @@
 #define VMA_IMPLEMENTATION
 #include <vk_mem_alloc.h>
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <cmath>
@@ -30,6 +32,16 @@ constexpr std::uint32_t kFramesInFlight = 2;
 using Matrix4 = std::array<float, 16>;
 using Vector3 = std::array<float, 3>;
 using Vertex = geometry::MeshVertex;
+
+struct RenderConstants final {
+    Matrix4 view_projection{};
+    std::array<float, 4> light_direction{-0.4082483F, 0.8164966F, 0.4082483F, 0.0F};
+};
+
+constexpr std::uint32_t kMaterialTileSize = 16;
+constexpr std::uint32_t kMaterialTileCount = 5;
+constexpr std::uint32_t kMaterialAtlasWidth = kMaterialTileSize * kMaterialTileCount;
+constexpr std::uint32_t kMaterialAtlasHeight = kMaterialTileSize;
 
 struct GpuMesh final {
     VkBuffer vertex_buffer{VK_NULL_HANDLE};
@@ -150,6 +162,42 @@ std::uint64_t AllocateRendererIdentifier() noexcept {
     return 0;
 }
 
+std::vector<std::uint8_t> CreateDemoMaterialAtlasPixels() {
+    std::vector<std::uint8_t> pixels(
+        static_cast<std::size_t>(kMaterialAtlasWidth) * kMaterialAtlasHeight * 4U,
+        255U);
+    for (std::uint32_t tile = 0; tile < kMaterialTileCount; ++tile) {
+        for (std::uint32_t y = 0; y < kMaterialTileSize; ++y) {
+            for (std::uint32_t x = 0; x < kMaterialTileSize; ++x) {
+                std::array<int, 3> color{};
+                if (tile == 0 || (tile == 1 && y >= 12U)) {
+                    color = {76, 153, 59};
+                } else if (tile == 1 || tile == 2) {
+                    color = {126, 84, 51};
+                } else if (tile == 3) {
+                    color = {139, 144, 151};
+                } else {
+                    color = {255, 255, 255};
+                }
+
+                const std::uint32_t pattern = (x * 7U + y * 11U + tile * 13U) % 17U;
+                const int variation = tile == 4U
+                    ? 0
+                    : (pattern == 0U ? -18 : (pattern == 1U ? 10 : 0));
+                const std::size_t pixel =
+                    (static_cast<std::size_t>(y) * kMaterialAtlasWidth +
+                     static_cast<std::size_t>(tile) * kMaterialTileSize + x) * 4U;
+                for (std::size_t channel = 0; channel < 3; ++channel) {
+                    pixels[pixel + channel] = static_cast<std::uint8_t>(
+                        std::clamp(color[channel] + variation, 0, 255));
+                }
+                pixels[pixel + 3] = 255U;
+            }
+        }
+    }
+    return pixels;
+}
+
 } // namespace
 
 struct VulkanRenderer::Impl final {
@@ -172,6 +220,13 @@ struct VulkanRenderer::Impl final {
     VkRenderPass render_pass{VK_NULL_HANDLE};
     VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
     VkPipeline graphics_pipeline{VK_NULL_HANDLE};
+    VkDescriptorSetLayout material_set_layout{VK_NULL_HANDLE};
+    VkDescriptorPool material_descriptor_pool{VK_NULL_HANDLE};
+    VkDescriptorSet material_descriptor_set{VK_NULL_HANDLE};
+    VkImage material_atlas_image{VK_NULL_HANDLE};
+    VmaAllocation material_atlas_allocation{VK_NULL_HANDLE};
+    VkImageView material_atlas_view{VK_NULL_HANDLE};
+    VkSampler material_atlas_sampler{VK_NULL_HANDLE};
     VkFormat depth_format{VK_FORMAT_UNDEFINED};
     std::vector<VkImageView> image_views;
     std::vector<DepthAttachment> depth_attachments;
@@ -180,6 +235,11 @@ struct VulkanRenderer::Impl final {
     std::vector<std::uint32_t> free_mesh_slots;
     VkCommandPool command_pool{VK_NULL_HANDLE};
     std::array<VkCommandBuffer, kFramesInFlight> command_buffers{};
+    VkQueryPool timestamp_query_pool{VK_NULL_HANDLE};
+    std::array<bool, kFramesInFlight> timestamp_pending{};
+    std::uint32_t timestamp_valid_bits{};
+    float timestamp_period_ns{};
+    core::FrameProfiler gpu_frame_profiler;
     std::array<VkSemaphore, kFramesInFlight> image_available{};
     std::vector<VkSemaphore> render_finished;
     std::array<VkFence, kFramesInFlight> in_flight{};
@@ -252,6 +312,10 @@ struct VulkanRenderer::Impl final {
         if (!allocator_status) {
             return allocator_status;
         }
+        const core::Status descriptor_status = CreateMaterialDescriptorLayout();
+        if (!descriptor_status) {
+            return descriptor_status;
+        }
         const core::Status layout_status = CreatePipelineLayout();
         if (!layout_status) {
             return layout_status;
@@ -283,6 +347,15 @@ struct VulkanRenderer::Impl final {
             return VulkanFailure("vkCreateCommandPool", result);
         }
 
+        const core::Status atlas_status = CreateMaterialAtlas();
+        if (!atlas_status) {
+            return atlas_status;
+        }
+        const core::Status timestamp_status = CreateTimestampQueryPool(queue_index.value());
+        if (!timestamp_status) {
+            return timestamp_status;
+        }
+
         VkCommandBufferAllocateInfo command_info{};
         command_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
         command_info.commandPool = command_pool;
@@ -311,6 +384,9 @@ struct VulkanRenderer::Impl final {
 
         initialized = true;
         core::Log(core::LogLevel::Info, "Vulkan device selected: " + physical_device.name);
+        core::Log(core::LogLevel::Info, timestamp_query_pool != VK_NULL_HANDLE
+            ? "Vulkan GPU timestamp queries enabled."
+            : "Vulkan GPU timestamp queries unavailable.");
         return core::Status::Ok();
     }
 
@@ -323,6 +399,73 @@ struct VulkanRenderer::Impl final {
         const VkResult result = vmaCreateAllocator(&allocator_info, &allocator);
         if (result != VK_SUCCESS) {
             return VulkanFailure("vmaCreateAllocator", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateMaterialDescriptorLayout() {
+        VkDescriptorSetLayoutBinding binding{};
+        binding.binding = 0;
+        binding.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        binding.descriptorCount = 1;
+        binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+
+        VkDescriptorSetLayoutCreateInfo layout_info{};
+        layout_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        layout_info.bindingCount = 1;
+        layout_info.pBindings = &binding;
+        const VkResult result = vkCreateDescriptorSetLayout(
+            device.device,
+            &layout_info,
+            nullptr,
+            &material_set_layout);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateDescriptorSetLayout(materials)", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateTimestampQueryPool(std::uint32_t graphics_queue_index) {
+        std::uint32_t queue_family_count = 0;
+        vkGetPhysicalDeviceQueueFamilyProperties(
+            physical_device.physical_device,
+            &queue_family_count,
+            nullptr);
+        std::vector<VkQueueFamilyProperties> queue_families(queue_family_count);
+        vkGetPhysicalDeviceQueueFamilyProperties(
+            physical_device.physical_device,
+            &queue_family_count,
+            queue_families.data());
+        if (static_cast<std::size_t>(graphics_queue_index) >= queue_families.size()) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                "Vulkan graphics queue family index is invalid.");
+        }
+
+        VkPhysicalDeviceProperties properties{};
+        vkGetPhysicalDeviceProperties(physical_device.physical_device, &properties);
+        timestamp_valid_bits = queue_families[graphics_queue_index].timestampValidBits;
+        timestamp_period_ns = properties.limits.timestampPeriod;
+        if (timestamp_valid_bits == 0 || !properties.limits.timestampComputeAndGraphics ||
+            timestamp_period_ns <= 0.0F) {
+            timestamp_valid_bits = 0;
+            return core::Status::Ok();
+        }
+
+        VkQueryPoolCreateInfo query_info{};
+        query_info.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        query_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        query_info.queryCount = kFramesInFlight * 2;
+        const VkResult result = vkCreateQueryPool(
+            device.device,
+            &query_info,
+            nullptr,
+            &timestamp_query_pool);
+        if (result != VK_SUCCESS) {
+            timestamp_valid_bits = 0;
+            core::Log(
+                core::LogLevel::Info,
+                "Vulkan timestamp query pool creation failed; GPU timings are disabled.");
         }
         return core::Status::Ok();
     }
@@ -368,13 +511,13 @@ struct VulkanRenderer::Impl final {
             &allocation,
             &allocation_result);
         if (result != VK_SUCCESS) {
-            return VulkanFailure("vmaCreateBuffer(mesh)", result);
+            return VulkanFailure("vmaCreateBuffer(GPU upload)", result);
         }
         if (allocation_result.pMappedData == nullptr) {
             DestroyBuffer(buffer, allocation);
             return core::Status::Error(
                 core::StatusCode::InitializationFailed,
-                "VMA did not map a mesh buffer.");
+                "VMA did not map a GPU upload buffer.");
         }
         std::memcpy(allocation_result.pMappedData, data, static_cast<std::size_t>(size));
         const VkResult flush_result = vmaFlushAllocation(allocator, allocation, 0, VK_WHOLE_SIZE);
@@ -428,6 +571,236 @@ struct VulkanRenderer::Impl final {
         }
         mesh.index_count = static_cast<std::uint32_t>(indices.size());
         return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateMaterialAtlas() {
+        const std::vector<std::uint8_t> pixels = CreateDemoMaterialAtlasPixels();
+        VkBuffer staging_buffer{VK_NULL_HANDLE};
+        VmaAllocation staging_allocation{VK_NULL_HANDLE};
+        core::Status status = CreateMappedBuffer(
+            pixels.data(),
+            static_cast<VkDeviceSize>(pixels.size()),
+            VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
+            staging_buffer,
+            staging_allocation,
+            "material atlas staging buffer");
+        if (!status) {
+            return status;
+        }
+
+        VkImageCreateInfo image_info{};
+        image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+        image_info.imageType = VK_IMAGE_TYPE_2D;
+        image_info.format = VK_FORMAT_R8G8B8A8_UNORM;
+        image_info.extent = {kMaterialAtlasWidth, kMaterialAtlasHeight, 1};
+        image_info.mipLevels = 1;
+        image_info.arrayLayers = 1;
+        image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+        image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+        image_info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+        image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        VmaAllocationCreateInfo image_allocation_info{};
+        image_allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
+        image_allocation_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+        VkResult result = vmaCreateImage(
+            allocator,
+            &image_info,
+            &image_allocation_info,
+            &material_atlas_image,
+            &material_atlas_allocation,
+            nullptr);
+        if (result != VK_SUCCESS) {
+            DestroyBuffer(staging_buffer, staging_allocation);
+            return VulkanFailure("vmaCreateImage(material atlas)", result);
+        }
+
+        VkCommandBuffer upload_command{VK_NULL_HANDLE};
+        VkCommandBufferAllocateInfo command_info{};
+        command_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+        command_info.commandPool = command_pool;
+        command_info.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        command_info.commandBufferCount = 1;
+        result = vkAllocateCommandBuffers(device.device, &command_info, &upload_command);
+        if (result != VK_SUCCESS) {
+            DestroyBuffer(staging_buffer, staging_allocation);
+            return VulkanFailure("vkAllocateCommandBuffers(material atlas)", result);
+        }
+
+        VkCommandBufferBeginInfo begin_info{};
+        begin_info.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+        begin_info.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+        result = vkBeginCommandBuffer(upload_command, &begin_info);
+        if (result != VK_SUCCESS) {
+            vkFreeCommandBuffers(device.device, command_pool, 1, &upload_command);
+            DestroyBuffer(staging_buffer, staging_allocation);
+            return VulkanFailure("vkBeginCommandBuffer(material atlas)", result);
+        }
+
+        VkImageMemoryBarrier to_transfer{};
+        to_transfer.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        to_transfer.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        to_transfer.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_transfer.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_transfer.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_transfer.image = material_atlas_image;
+        to_transfer.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        to_transfer.subresourceRange.levelCount = 1;
+        to_transfer.subresourceRange.layerCount = 1;
+        to_transfer.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        vkCmdPipelineBarrier(
+            upload_command,
+            VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &to_transfer);
+
+        VkBufferImageCopy copy{};
+        copy.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        copy.imageSubresource.layerCount = 1;
+        copy.imageExtent = {kMaterialAtlasWidth, kMaterialAtlasHeight, 1};
+        vkCmdCopyBufferToImage(
+            upload_command,
+            staging_buffer,
+            material_atlas_image,
+            VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+            1,
+            &copy);
+
+        VkImageMemoryBarrier to_shader{};
+        to_shader.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        to_shader.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        to_shader.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+        to_shader.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        to_shader.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        to_shader.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_shader.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        to_shader.image = material_atlas_image;
+        to_shader.subresourceRange = to_transfer.subresourceRange;
+        vkCmdPipelineBarrier(
+            upload_command,
+            VK_PIPELINE_STAGE_TRANSFER_BIT,
+            VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+            0,
+            0,
+            nullptr,
+            0,
+            nullptr,
+            1,
+            &to_shader);
+
+        result = vkEndCommandBuffer(upload_command);
+        if (result == VK_SUCCESS) {
+            VkSubmitInfo submit_info{};
+            submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+            submit_info.commandBufferCount = 1;
+            submit_info.pCommandBuffers = &upload_command;
+            result = vkQueueSubmit(graphics_queue, 1, &submit_info, VK_NULL_HANDLE);
+            if (result == VK_SUCCESS) {
+                result = vkQueueWaitIdle(graphics_queue);
+            }
+        }
+        vkFreeCommandBuffers(device.device, command_pool, 1, &upload_command);
+        DestroyBuffer(staging_buffer, staging_allocation);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("Vulkan material atlas upload", result);
+        }
+
+        VkImageViewCreateInfo view_info{};
+        view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+        view_info.image = material_atlas_image;
+        view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+        view_info.format = image_info.format;
+        view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        view_info.subresourceRange.levelCount = 1;
+        view_info.subresourceRange.layerCount = 1;
+        result = vkCreateImageView(device.device, &view_info, nullptr, &material_atlas_view);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateImageView(material atlas)", result);
+        }
+
+        VkSamplerCreateInfo sampler_info{};
+        sampler_info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        sampler_info.magFilter = VK_FILTER_NEAREST;
+        sampler_info.minFilter = VK_FILTER_NEAREST;
+        sampler_info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        sampler_info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sampler_info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sampler_info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        sampler_info.maxLod = 0.0F;
+        result = vkCreateSampler(device.device, &sampler_info, nullptr, &material_atlas_sampler);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateSampler(material atlas)", result);
+        }
+
+        VkDescriptorPoolSize pool_size{};
+        pool_size.type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        pool_size.descriptorCount = 1;
+        VkDescriptorPoolCreateInfo pool_info{};
+        pool_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        pool_info.maxSets = 1;
+        pool_info.poolSizeCount = 1;
+        pool_info.pPoolSizes = &pool_size;
+        result = vkCreateDescriptorPool(device.device, &pool_info, nullptr, &material_descriptor_pool);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateDescriptorPool(materials)", result);
+        }
+
+        VkDescriptorSetAllocateInfo set_info{};
+        set_info.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        set_info.descriptorPool = material_descriptor_pool;
+        set_info.descriptorSetCount = 1;
+        set_info.pSetLayouts = &material_set_layout;
+        result = vkAllocateDescriptorSets(device.device, &set_info, &material_descriptor_set);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkAllocateDescriptorSets(materials)", result);
+        }
+
+        VkDescriptorImageInfo image_descriptor{};
+        image_descriptor.sampler = material_atlas_sampler;
+        image_descriptor.imageView = material_atlas_view;
+        image_descriptor.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = material_descriptor_set;
+        write.dstBinding = 0;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        write.pImageInfo = &image_descriptor;
+        vkUpdateDescriptorSets(device.device, 1, &write, 0, nullptr);
+        return core::Status::Ok();
+    }
+
+    void DestroyMaterialResources() noexcept {
+        if (device.device != VK_NULL_HANDLE) {
+            if (material_descriptor_pool != VK_NULL_HANDLE) {
+                vkDestroyDescriptorPool(device.device, material_descriptor_pool, nullptr);
+            }
+            if (material_atlas_sampler != VK_NULL_HANDLE) {
+                vkDestroySampler(device.device, material_atlas_sampler, nullptr);
+            }
+            if (material_atlas_view != VK_NULL_HANDLE) {
+                vkDestroyImageView(device.device, material_atlas_view, nullptr);
+            }
+            if (material_set_layout != VK_NULL_HANDLE) {
+                vkDestroyDescriptorSetLayout(device.device, material_set_layout, nullptr);
+            }
+        }
+        if (material_atlas_image != VK_NULL_HANDLE && allocator != VK_NULL_HANDLE) {
+            vmaDestroyImage(allocator, material_atlas_image, material_atlas_allocation);
+        }
+        material_descriptor_set = VK_NULL_HANDLE;
+        material_descriptor_pool = VK_NULL_HANDLE;
+        material_atlas_sampler = VK_NULL_HANDLE;
+        material_atlas_view = VK_NULL_HANDLE;
+        material_atlas_image = VK_NULL_HANDLE;
+        material_atlas_allocation = VK_NULL_HANDLE;
+        material_set_layout = VK_NULL_HANDLE;
     }
 
     [[nodiscard]] MeshSlot* FindMeshSlot(MeshHandle handle) noexcept {
@@ -507,15 +880,17 @@ struct VulkanRenderer::Impl final {
     }
 
     [[nodiscard]] core::Status CreatePipelineLayout() {
-        VkPushConstantRange camera_range{};
-        camera_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
-        camera_range.offset = 0;
-        camera_range.size = static_cast<std::uint32_t>(sizeof(Matrix4));
+        VkPushConstantRange constants_range{};
+        constants_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        constants_range.offset = 0;
+        constants_range.size = static_cast<std::uint32_t>(sizeof(RenderConstants));
 
         VkPipelineLayoutCreateInfo layout_info{};
         layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        layout_info.setLayoutCount = 1;
+        layout_info.pSetLayouts = &material_set_layout;
         layout_info.pushConstantRangeCount = 1;
-        layout_info.pPushConstantRanges = &camera_range;
+        layout_info.pPushConstantRanges = &constants_range;
         const VkResult result = vkCreatePipelineLayout(
             device.device,
             &layout_info,
@@ -570,11 +945,11 @@ struct VulkanRenderer::Impl final {
     [[nodiscard]] core::Status CreateGraphicsPipeline() {
         VkShaderModule vertex_shader{VK_NULL_HANDLE};
         VkShaderModule fragment_shader{VK_NULL_HANDLE};
-        core::Status status = CreateShaderModule("triangle.vert.spv", vertex_shader);
+        core::Status status = CreateShaderModule("voxel_scene.vert.spv", vertex_shader);
         if (!status) {
             return status;
         }
-        status = CreateShaderModule("triangle.frag.spv", fragment_shader);
+        status = CreateShaderModule("voxel_scene.frag.spv", fragment_shader);
         if (!status) {
             vkDestroyShaderModule(device.device, vertex_shader, nullptr);
             return status;
@@ -594,7 +969,7 @@ struct VulkanRenderer::Impl final {
         vertex_binding.binding = 0;
         vertex_binding.stride = static_cast<std::uint32_t>(sizeof(Vertex));
         vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-        std::array<VkVertexInputAttributeDescription, 2> vertex_attributes{};
+        std::array<VkVertexInputAttributeDescription, 5> vertex_attributes{};
         vertex_attributes[0].location = 0;
         vertex_attributes[0].binding = 0;
         vertex_attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
@@ -603,6 +978,18 @@ struct VulkanRenderer::Impl final {
         vertex_attributes[1].binding = 0;
         vertex_attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
         vertex_attributes[1].offset = static_cast<std::uint32_t>(offsetof(Vertex, color));
+        vertex_attributes[2].location = 2;
+        vertex_attributes[2].binding = 0;
+        vertex_attributes[2].format = VK_FORMAT_R32G32B32_SFLOAT;
+        vertex_attributes[2].offset = static_cast<std::uint32_t>(offsetof(Vertex, normal));
+        vertex_attributes[3].location = 3;
+        vertex_attributes[3].binding = 0;
+        vertex_attributes[3].format = VK_FORMAT_R32G32_SFLOAT;
+        vertex_attributes[3].offset = static_cast<std::uint32_t>(offsetof(Vertex, uv));
+        vertex_attributes[4].location = 4;
+        vertex_attributes[4].binding = 0;
+        vertex_attributes[4].format = VK_FORMAT_R32_UINT;
+        vertex_attributes[4].offset = static_cast<std::uint32_t>(offsetof(Vertex, material_id));
 
         VkPipelineVertexInputStateCreateInfo vertex_input{};
         vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
@@ -961,6 +1348,57 @@ struct VulkanRenderer::Impl final {
         return CreateSwapchain(width, height);
     }
 
+    [[nodiscard]] core::Status CollectGpuFrameTiming(std::uint32_t frame_index) {
+        if (timestamp_query_pool == VK_NULL_HANDLE || !timestamp_pending[frame_index]) {
+            return core::Status::Ok();
+        }
+        const std::uint32_t first_query = frame_index * 2;
+        std::array<std::uint64_t, 2> timestamps{};
+        const VkResult result = vkGetQueryPoolResults(
+            device.device,
+            timestamp_query_pool,
+            first_query,
+            2,
+            sizeof(timestamps),
+            timestamps.data(),
+            sizeof(std::uint64_t),
+            VK_QUERY_RESULT_64_BIT);
+        if (result == VK_NOT_READY) {
+            return core::Status::Ok();
+        }
+        timestamp_pending[frame_index] = false;
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkGetQueryPoolResults(frame timing)", result);
+        }
+
+        std::uint64_t elapsed_ticks = timestamps[1] - timestamps[0];
+        if (timestamp_valid_bits < 64) {
+            const std::uint64_t valid_mask = (std::uint64_t{1} << timestamp_valid_bits) - 1U;
+            elapsed_ticks &= valid_mask;
+        }
+        const double elapsed_seconds =
+            static_cast<double>(elapsed_ticks) * static_cast<double>(timestamp_period_ns) * 1.0e-9;
+        gpu_frame_profiler.RecordFrame(elapsed_seconds);
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status FinalizeGpuTimings() {
+        if (timestamp_query_pool == VK_NULL_HANDLE) {
+            return core::Status::Ok();
+        }
+        const VkResult wait_result = vkDeviceWaitIdle(device.device);
+        if (wait_result != VK_SUCCESS) {
+            return VulkanFailure("vkDeviceWaitIdle before reading GPU timings", wait_result);
+        }
+        for (std::uint32_t frame_index = 0; frame_index < kFramesInFlight; ++frame_index) {
+            const core::Status status = CollectGpuFrameTiming(frame_index);
+            if (!status) {
+                return status;
+            }
+        }
+        return core::Status::Ok();
+    }
+
     [[nodiscard]] core::Status Render(
         std::span<const MeshHandle> visible_meshes,
         const CameraState& camera_state) {
@@ -996,6 +1434,10 @@ struct VulkanRenderer::Impl final {
         VkResult result = vkWaitForFences(device.device, 1, &in_flight[current_frame], VK_TRUE, UINT64_MAX);
         if (result != VK_SUCCESS) {
             return VulkanFailure("vkWaitForFences", result);
+        }
+        const core::Status timing_status = CollectGpuFrameTiming(current_frame);
+        if (!timing_status) {
+            return timing_status;
         }
 
         std::uint32_t image_index = 0;
@@ -1039,6 +1481,15 @@ struct VulkanRenderer::Impl final {
         if (result != VK_SUCCESS) {
             return VulkanFailure("vkBeginCommandBuffer", result);
         }
+        const std::uint32_t first_query = current_frame * 2;
+        if (timestamp_query_pool != VK_NULL_HANDLE) {
+            vkCmdResetQueryPool(command_buffer, timestamp_query_pool, first_query, 2);
+            vkCmdWriteTimestamp(
+                command_buffer,
+                VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                timestamp_query_pool,
+                first_query);
+        }
 
         std::array<VkClearValue, 2> clear_values{};
         clear_values[0].color.float32[0] = 0.035F;
@@ -1066,17 +1517,27 @@ struct VulkanRenderer::Impl final {
         vkCmdSetViewport(command_buffer, 0, 1, &viewport);
         vkCmdSetScissor(command_buffer, 0, 1, &scissor);
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
-        const Matrix4 camera = CameraViewProjection(
+        vkCmdBindDescriptorSets(
+            command_buffer,
+            VK_PIPELINE_BIND_POINT_GRAPHICS,
+            pipeline_layout,
+            0,
+            1,
+            &material_descriptor_set,
+            0,
+            nullptr);
+        RenderConstants constants{};
+        constants.view_projection = CameraViewProjection(
             swapchain.extent.width,
             swapchain.extent.height,
             camera_state);
         vkCmdPushConstants(
             command_buffer,
             pipeline_layout,
-            VK_SHADER_STAGE_VERTEX_BIT,
+            VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
             0,
-            static_cast<std::uint32_t>(sizeof(camera)),
-            camera.data());
+            static_cast<std::uint32_t>(sizeof(constants)),
+            &constants);
         constexpr VkDeviceSize vertex_offset = 0;
         for (const MeshHandle handle : visible_meshes) {
             const MeshSlot* slot = FindMeshSlot(handle);
@@ -1085,6 +1546,13 @@ struct VulkanRenderer::Impl final {
             vkCmdDrawIndexed(command_buffer, slot->mesh.index_count, 1, 0, 0, 0);
         }
         vkCmdEndRenderPass(command_buffer);
+        if (timestamp_query_pool != VK_NULL_HANDLE) {
+            vkCmdWriteTimestamp(
+                command_buffer,
+                VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT,
+                timestamp_query_pool,
+                first_query + 1);
+        }
 
         result = vkEndCommandBuffer(command_buffer);
         if (result != VK_SUCCESS) {
@@ -1104,6 +1572,9 @@ struct VulkanRenderer::Impl final {
         result = vkQueueSubmit(graphics_queue, 1, &submit_info, in_flight[current_frame]);
         if (result != VK_SUCCESS) {
             return VulkanFailure("vkQueueSubmit", result);
+        }
+        if (timestamp_query_pool != VK_NULL_HANDLE) {
+            timestamp_pending[current_frame] = true;
         }
 
         VkPresentInfoKHR present_info{};
@@ -1130,7 +1601,12 @@ struct VulkanRenderer::Impl final {
     void Shutdown() noexcept {
         if (device.device != VK_NULL_HANDLE) {
             (void)vkDeviceWaitIdle(device.device);
+            if (timestamp_query_pool != VK_NULL_HANDLE) {
+                vkDestroyQueryPool(device.device, timestamp_query_pool, nullptr);
+                timestamp_query_pool = VK_NULL_HANDLE;
+            }
         }
+        timestamp_pending = {};
         if (device.device != VK_NULL_HANDLE && command_pool != VK_NULL_HANDLE) {
             vkDestroyCommandPool(device.device, command_pool, nullptr);
             command_pool = VK_NULL_HANDLE;
@@ -1149,6 +1625,7 @@ struct VulkanRenderer::Impl final {
             vkDestroyPipelineLayout(device.device, pipeline_layout, nullptr);
             pipeline_layout = VK_NULL_HANDLE;
         }
+        DestroyMaterialResources();
         if (allocator != VK_NULL_HANDLE) {
             vmaDestroyAllocator(allocator);
             allocator = VK_NULL_HANDLE;
@@ -1232,6 +1709,21 @@ core::Status VulkanRenderer::Render(
         return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
     }
     return impl_->Render(visible_meshes, camera);
+}
+
+bool VulkanRenderer::GpuTimestampsAvailable() const noexcept {
+    return impl_ != nullptr && impl_->timestamp_query_pool != VK_NULL_HANDLE;
+}
+
+core::Status VulkanRenderer::FinalizeGpuTimings() {
+    if (impl_ == nullptr) {
+        return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
+    }
+    return impl_->FinalizeGpuTimings();
+}
+
+core::FrameTimingSnapshot VulkanRenderer::GpuTimingSnapshot() const noexcept {
+    return impl_ != nullptr ? impl_->gpu_frame_profiler.Snapshot() : core::FrameTimingSnapshot{};
 }
 
 } // namespace voxelize::renderer

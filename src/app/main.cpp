@@ -85,12 +85,34 @@ void AppendDemoTriangle(
     const std::array<std::array<float, 3>, 3>& positions,
     const std::array<float, 3>& color) {
     const auto base_index = static_cast<std::uint32_t>(mesh.vertices.size());
+    const std::array<float, 3> edge_a{
+        positions[1][0] - positions[0][0],
+        positions[1][1] - positions[0][1],
+        positions[1][2] - positions[0][2],
+    };
+    const std::array<float, 3> edge_b{
+        positions[2][0] - positions[0][0],
+        positions[2][1] - positions[0][1],
+        positions[2][2] - positions[0][2],
+    };
+    std::array<float, 3> normal{
+        edge_a[1] * edge_b[2] - edge_a[2] * edge_b[1],
+        edge_a[2] * edge_b[0] - edge_a[0] * edge_b[2],
+        edge_a[0] * edge_b[1] - edge_a[1] * edge_b[0],
+    };
+    const float normal_length = std::sqrt(
+        normal[0] * normal[0] + normal[1] * normal[1] + normal[2] * normal[2]);
+    for (float& component : normal) {
+        component /= normal_length;
+    }
     for (const auto& position : positions) {
         voxelize::geometry::MeshVertex vertex{};
         for (std::size_t axis = 0; axis < 3; ++axis) {
             vertex.position[axis] = position[axis];
             vertex.color[axis] = color[axis];
+            vertex.normal[axis] = normal[axis];
         }
+        vertex.material_id = 4;
         mesh.vertices.push_back(vertex);
     }
     mesh.indices.insert(mesh.indices.end(), {base_index, base_index + 1, base_index + 2});
@@ -111,8 +133,8 @@ voxelize::geometry::MeshData CreateDemoPyramidMesh() {
     voxelize::geometry::MeshData mesh;
     mesh.vertices.reserve(18);
     mesh.indices.reserve(18);
-    AppendDemoTriangle(mesh, {a, d, c}, sand);
-    AppendDemoTriangle(mesh, {a, c, b}, sand);
+    AppendDemoTriangle(mesh, {a, c, d}, sand);
+    AppendDemoTriangle(mesh, {a, b, c}, sand);
     AppendDemoTriangle(mesh, {a, b, tip}, gold);
     AppendDemoTriangle(mesh, {b, c, tip}, orange);
     AppendDemoTriangle(mesh, {c, d, tip}, yellow);
@@ -274,6 +296,12 @@ int main(int argc, char** argv) {
     voxelize::core::Log(voxelize::core::LogLevel::Debug, workers_message);
 
     if (diagnostics) {
+        if (!headless && renderer.GpuTimestampsAvailable()) {
+            const auto finalize_status = renderer.FinalizeGpuTimings();
+            if (!finalize_status) {
+                voxelize::core::Log(voxelize::core::LogLevel::Warning, finalize_status.Message());
+            }
+        }
         constexpr double kBytesPerMiB = 1024.0 * 1024.0;
         const auto budget_snapshot = budgets.Snapshot();
         const auto timing = frame_profiler.Snapshot();
@@ -305,6 +333,17 @@ int main(int argc, char** argv) {
                   << ToMilliseconds(timing.p50_seconds) << " / "
                   << ToMilliseconds(timing.p95_seconds) << " / "
                   << ToMilliseconds(timing.p99_seconds) << " ms\n";
+        if (renderer.GpuTimestampsAvailable()) {
+            const auto gpu_timing = renderer.GpuTimingSnapshot();
+            std::cout << "GPU timing samples: " << gpu_timing.sample_count << '\n'
+                      << "GPU frame time avg / p50 / p95 / p99: "
+                      << ToMilliseconds(gpu_timing.average_seconds) << " / "
+                      << ToMilliseconds(gpu_timing.p50_seconds) << " / "
+                      << ToMilliseconds(gpu_timing.p95_seconds) << " / "
+                      << ToMilliseconds(gpu_timing.p99_seconds) << " ms\n";
+        } else {
+            std::cout << "GPU frame time: unavailable (timestamp queries unsupported or headless)\n";
+        }
     }
     return 0;
 }

@@ -284,6 +284,39 @@ TEST(VoxelChunkTests, SingleBlockProducesSixVisibleFaces) {
     EXPECT_EQ(mesh.vertices.size(), 24U);
     EXPECT_EQ(mesh.indices.size(), 36U);
     EXPECT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
+    constexpr std::array<std::array<float, 3>, 6> expected_normals{{
+        {{0.0F, 0.0F, 1.0F}}, {{0.0F, 0.0F, -1.0F}},
+        {{1.0F, 0.0F, 0.0F}}, {{-1.0F, 0.0F, 0.0F}},
+        {{0.0F, 1.0F, 0.0F}}, {{0.0F, -1.0F, 0.0F}},
+    }};
+    for (std::size_t face = 0; face < expected_normals.size(); ++face) {
+        const auto& vertex = mesh.vertices[face * 4];
+        EXPECT_EQ(vertex.normal[0], expected_normals[face][0]);
+        EXPECT_EQ(vertex.normal[1], expected_normals[face][1]);
+        EXPECT_EQ(vertex.normal[2], expected_normals[face][2]);
+        EXPECT_EQ(vertex.material_id, 3U);
+    }
+}
+
+TEST(VoxelChunkTests, GrassFacesCarryMaterialTilesNormalsAndUvs) {
+    voxelize::world::VoxelChunk chunk;
+    ASSERT_TRUE(chunk.SetBlock(0, 0, 0, voxelize::world::VoxelType::Grass));
+
+    const auto mesh = chunk.BuildMesh();
+
+    ASSERT_EQ(mesh.vertices.size(), 24U);
+    constexpr std::array<std::uint32_t, 6> expected_materials{1U, 1U, 1U, 1U, 0U, 2U};
+    for (std::size_t face = 0; face < expected_materials.size(); ++face) {
+        const std::size_t first_vertex = face * 4;
+        EXPECT_EQ(mesh.vertices[first_vertex].material_id, expected_materials[face]);
+        EXPECT_FLOAT_EQ(mesh.vertices[first_vertex].uv[0], 0.0F);
+        EXPECT_FLOAT_EQ(mesh.vertices[first_vertex].uv[1], 0.0F);
+        EXPECT_FLOAT_EQ(mesh.vertices[first_vertex + 2].uv[0], 1.0F);
+        EXPECT_FLOAT_EQ(mesh.vertices[first_vertex + 2].uv[1], 1.0F);
+        EXPECT_TRUE(mesh.vertices[first_vertex].normal[0] != 0.0F ||
+                    mesh.vertices[first_vertex].normal[1] != 0.0F ||
+                    mesh.vertices[first_vertex].normal[2] != 0.0F);
+    }
 }
 
 TEST(MeshDataTests, RejectsInvalidIndicesAndNonFiniteVertices) {
@@ -300,6 +333,9 @@ TEST(MeshDataTests, RejectsInvalidIndicesAndNonFiniteVertices) {
     EXPECT_FALSE(voxelize::geometry::IsValidTriangleMesh(mesh));
     mesh.indices[2] = 2;
     mesh.vertices[0].position[0] = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(voxelize::geometry::IsValidTriangleMesh(mesh));
+    mesh.vertices[0].position[0] = 0.0F;
+    mesh.vertices[0].normal[1] = 0.0F;
     EXPECT_FALSE(voxelize::geometry::IsValidTriangleMesh(mesh));
 }
 

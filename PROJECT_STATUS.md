@@ -21,7 +21,7 @@
 - Rolling 20,000-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`; capacity covers a one-minute run up to about 333 FPS.
 - Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
 - EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
-- Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.
+- Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. Meshes carry normals, UVs, material IDs, and vertex tint; a descriptor-bound procedural voxel atlas is sampled with nearest filtering and lit by a directional Lambert shader. Vulkan timestamp queries report render-command GPU frame time when the device supports them. VMA 3.5.0 allocates mapped mesh buffers, the material atlas, and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.
 - Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The demo renders two adjacent chunks.
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
@@ -35,7 +35,7 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: an initial desktop baseline exists for the fixed two-chunk-plus-pyramid scene; a representative material/light workload and GPU-timestamp instrumentation are still needed for renderer comparison. See [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md).
+- Performance: an initial desktop loop-timing baseline exists for the two-chunk-plus-pyramid scene. This slice adds a procedural textured material workload and GPU timestamp telemetry; it still needs desktop validation and a larger representative workload before renderer comparison. See [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md).
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
@@ -54,7 +54,7 @@
 
 ## Known limitations
 
-- The demo uses two fixed adjacent chunks and a generated conventional pyramid. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
+- The demo uses two fixed adjacent chunks, a small procedural five-tile atlas, a basic directional Lambert light, and a generated conventional pyramid. The atlas is a renderer prototype, not an asset/material pipeline; there is no PBR, color-space-correct texture import, mipmapping, shadowing, material editing, or lighting controls. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, and GPU budget reporting are not implemented. GPU timestamps cover command-buffer GPU duration, not CPU frame scheduling or presentation. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No dynamic world/chunk manager, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input handles quit, Escape, and camera movement/look keys; mouse input and general action mapping are not implemented.

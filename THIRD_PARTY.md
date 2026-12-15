@@ -1,6 +1,6 @@
 # Third-party technology evaluation
 
-**Reviewed:** 14 December 2026  
+**Reviewed:** 15 December 2026
 **Repository:** `Aziz24666/Voxelize-engine` (private; default branch `main`)  
 **Purpose:** choose integration candidates for a low-end-first, C++/C#, Windows/Linux voxel engine. This is a dated research record. Current integration status is recorded below. Pin exact tags/commits and audit transitive licenses before shipping.
 
@@ -8,7 +8,7 @@
 
 | System | Lead recommendation | Alternatives and boundary |
 |---|---|---|
-| Renderer | **Vulkan + vk-bootstrap** for the Phase 3 presentation foundation | Evaluate **Diligent Engine + DiligentFX** and **Google Filament** on a representative voxel scene before choosing higher-level rendering systems. **bgfx** is a graphics API abstraction, not a full PBR renderer. |
+| Renderer | **Vulkan + vk-bootstrap** for the current presentation foundation | Compare **Diligent Engine + DiligentFX**, **Google Filament**, **OGRE-Next**, **Wicked Engine**, **O3DE Atom**, and **The Forge** at the renderer gate. The shortlist is not exhaustive. **bgfx** is a low-level graphics API abstraction, not a full PBR renderer. |
 | Window/input | **SDL3** | Keep behind an engine platform interface. |
 | ECS | Prototype **Flecs** | Compare **EnTT** if simplicity/runtime footprint wins. Do not represent voxels as ECS entities. |
 | Physics | Prototype **Jolt** for the low-end CPU path | **PhysX** is a strong feature-rich alternative; GPU acceleration is optional and must not be required. |
@@ -23,18 +23,18 @@
 
 ## Current dependency adoption
 
-The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds Vulkan, vk-bootstrap 1.4.363 (MIT), Vulkan Memory Allocator 3.5.0 (MIT), and glslang 16.7.0 as a build-time GLSL-to-SPIR-V compiler. SDL3's `vulkan` feature supplies platform-specific surface support. VMA currently allocates only the test triangle's mapped vertex buffer; engine budget policy is not integrated yet. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
+The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds Vulkan, vk-bootstrap 1.4.363 (MIT), Vulkan Memory Allocator 3.5.0 (MIT), and glslang 16.7.0 as a build-time GLSL-to-SPIR-V compiler. SDL3's `vulkan` feature supplies platform-specific surface support. VMA allocates mapped indexed-mesh buffers, the procedural material atlas, and per-swapchain depth attachments; engine budget policy is not integrated yet. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
 
 The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
 
-Higher-level renderer frameworks, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
+Higher-level renderer frameworks, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. No renderer decision is made. The renderer gate will compare these candidates against a representative workload and will add other viable projects found during that review.
 
 
 ## Renderer: Vulkan foundation and framework candidates
 
 ### Vulkan + vk-bootstrap — current presentation foundation
 
-vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a renderer, materials, or a scene model. The current adapter uses it to bring up SDL's Vulkan surface and present a colored test triangle using a VMA vertex buffer and glslang-compiled shaders. This gives the engine an explicit Vulkan path matching the Phase 3 requirements while keeping the full renderer choice open.
+vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a scene model or material system. The current adapter uses it for SDL's Vulkan surface, indexed voxel meshes, a generated material atlas, directional Lambert lighting, depth testing, and optional timestamp queries. This gives the engine a measured Vulkan reference path while keeping the higher-level renderer choice open.
 
 ### Diligent Engine — higher-level framework candidate
 
@@ -52,9 +52,16 @@ Filament is a complete real-time PBR renderer with a material compiler, IBL tool
 
 bgfx offers a cross-platform rendering API with Vulkan, Direct3D, and OpenGL-family backends, and configurable multithreaded command submission. It is useful if portable low-level draw submission is the main need. It is not a ready PBR/editor renderer with the material, lighting, and post-processing systems this project wants; adopting it would still leave those systems to implement. Keep it as a fallback portability prototype, not the first rendering pick.
 
+### Additional candidates for the renderer gate
+
+- **OGRE-Next** is a focused C++ rendering engine rather than a whole game engine. Its upstream project documents Vulkan, Direct3D 11, OpenGL, and Metal backends, Windows/Linux support, PBS/HDR, clustered forward rendering, threaded scene processing, and background texture streaming. It is MIT-licensed. It is a strong candidate for a renderer-first integration; validate its dependency/build footprint and material/shader workflow against the project's chunk renderer. [Upstream repository](https://github.com/OGRECave/ogre-next).
+- **Wicked Engine** is a broader open-source C++ engine/framework, MIT-licensed, with Windows/Linux targets, Vulkan, PBR, texture streaming, shadows, and a built-in editor/scene/runtime. That feature coverage makes it relevant, while the larger engine boundary may overlap with this project's platform, scene, ECS, UI, physics, and editor plans. Test embedding the renderer independently and confirm each target platform/backend combination. [Upstream repository](https://github.com/turanszkij/WickedEngine).
+- **O3DE Atom** is a modular PBR renderer and RHI within the larger Apache-2.0 Open 3D Engine. Its official docs list DX12 for Windows and Vulkan for Windows/Linux, with Forward+ and deferred paths. It is a stretch candidate because its Gem/RHI/asset/build ecosystem could be costly to extract and integrate into this smaller custom engine. [Atom renderer features](https://docs.o3de.org/docs/welcome-guide/features-intro/) and [RHI backend support](https://www.docs.o3de.org/docs/atom-guide/dev-guide/rhi/).
+- **The Forge** is an Apache-2.0 cross-platform graphics framework with rendering, GPU configuration, memory, input, and effect building blocks. Its current PC target emphasizes DX12 on Windows and Vulkan on Steam Deck; Linux and Windows backend parity must be verified for the exact release before treating it as a like-for-like candidate. It is lower-level than Filament and still expects significant application-side scene/material integration. [Upstream repository](https://github.com/ConfettiFX/The-Forge).
+
 ### Decision gate
 
-Build the same small scene through Diligent and Filament before committing. The scene must render a voxel chunk plus an instanced conventional mesh, switch material/lighting settings, resize, unload/reload chunk GPU resources, and run on both local GPUs. Record clean build time, binary/package size, startup memory, average/p95 frame time at 720p, draw/instance limits, shader workflow, and ease of adding a custom pass. Keep the public engine renderer interface narrow so replacing either backend remains possible.
+Keep Vulkan as the measured reference while building the same representative voxel workload across viable candidates. The workload must sample real material textures, exercise directional lighting and shadows, include voxel chunks and an ordinary mesh, resize, unload/reload chunk GPU resources, and run on both local GPUs. Record clean build time, binary/package size, startup and peak memory, average/p95 CPU frame time, GPU timestamp time at 720p, draw/instance limits, shader/material workflow, backend/platform constraints, and ease of adding a custom pass. Include current project dependencies/asset workflows as integration costs; compare multiple suitable renderers and expand the candidate list when research finds a stronger fit. Keep the public engine renderer interface narrow so replacing a backend remains possible.
 
 ## Audio
 

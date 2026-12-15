@@ -74,20 +74,32 @@ VoxelType NeighborBlock(
     return chunk.GetBlock(x, y, z);
 }
 
-constexpr std::array<float, 3> ColorFor(VoxelType type, Face face) noexcept {
+constexpr std::uint32_t MaterialFor(VoxelType type, Face face) noexcept {
     if (type == VoxelType::Grass) {
         if (face == Face::Top) {
-            return {0.30F, 0.72F, 0.28F};
+            return 0;
         }
-        if (face == Face::Bottom) {
-            return {0.42F, 0.28F, 0.15F};
+        if (face != Face::Bottom) {
+            return 1;
         }
-        return {0.40F, 0.54F, 0.22F};
+        return 2;
     }
     if (type == VoxelType::Dirt) {
-        return {0.48F, 0.31F, 0.17F};
+        return 2;
     }
-    return {0.52F, 0.54F, 0.58F};
+    return 3;
+}
+
+constexpr std::array<float, 3> NormalFor(Face face) noexcept {
+    switch (face) {
+    case Face::Front: return {0.0F, 0.0F, 1.0F};
+    case Face::Back: return {0.0F, 0.0F, -1.0F};
+    case Face::Right: return {1.0F, 0.0F, 0.0F};
+    case Face::Left: return {-1.0F, 0.0F, 0.0F};
+    case Face::Top: return {0.0F, 1.0F, 0.0F};
+    case Face::Bottom: return {0.0F, -1.0F, 0.0F};
+    }
+    return {};
 }
 
 Quad FaceVertices(Face face, float x0, float x1, float y0, float y1, float z0, float z1) noexcept {
@@ -110,13 +122,22 @@ Quad FaceVertices(Face face, float x0, float x1, float y0, float y1, float z0, f
 
 void AppendFace(geometry::MeshData& mesh, Face face, VoxelType type, const Quad& corners) {
     const auto base_index = static_cast<std::uint32_t>(mesh.vertices.size());
-    const auto color = ColorFor(type, face);
-    for (const auto& position : corners) {
+    constexpr std::array<std::array<float, 2>, 4> uv_coordinates{{
+        {{0.0F, 0.0F}}, {{1.0F, 0.0F}}, {{1.0F, 1.0F}}, {{0.0F, 1.0F}},
+    }};
+    constexpr std::array<float, 3> white{1.0F, 1.0F, 1.0F};
+    const auto normal = NormalFor(face);
+    const std::uint32_t material_id = MaterialFor(type, face);
+    for (std::size_t vertex_index = 0; vertex_index < corners.size(); ++vertex_index) {
         geometry::MeshVertex vertex{};
         for (std::size_t axis = 0; axis < 3; ++axis) {
-            vertex.position[axis] = position[axis];
-            vertex.color[axis] = color[axis];
+            vertex.position[axis] = corners[vertex_index][axis];
+            vertex.color[axis] = white[axis];
+            vertex.normal[axis] = normal[axis];
         }
+        vertex.uv[0] = uv_coordinates[vertex_index][0];
+        vertex.uv[1] = uv_coordinates[vertex_index][1];
+        vertex.material_id = material_id;
         mesh.vertices.push_back(vertex);
     }
     mesh.indices.insert(

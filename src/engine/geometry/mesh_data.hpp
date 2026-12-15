@@ -11,6 +11,9 @@ namespace voxelize::geometry {
 struct MeshVertex final {
     float position[3]{};
     float color[3]{};
+    float normal[3]{0.0F, 1.0F, 0.0F};
+    float uv[2]{};
+    std::uint32_t material_id{};
 };
 
 struct MeshData final {
@@ -27,12 +30,27 @@ struct MeshData final {
     }
 
     for (const MeshVertex& vertex : mesh.vertices) {
+        double normal_length_squared = 0.0;
         for (const float value : vertex.position) {
             if (!std::isfinite(value)) {
                 return false;
             }
         }
         for (const float value : vertex.color) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+        }
+        for (const float value : vertex.normal) {
+            if (!std::isfinite(value)) {
+                return false;
+            }
+            normal_length_squared += static_cast<double>(value) * static_cast<double>(value);
+        }
+        if (normal_length_squared < 1.0e-12) {
+            return false;
+        }
+        for (const float value : vertex.uv) {
             if (!std::isfinite(value)) {
                 return false;
             }
