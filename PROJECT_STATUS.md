@@ -37,7 +37,8 @@
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
 - GitHub Actions run [#20](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49503106864) at commit `cab72cb47069e3d3c49efb9b25c20d8462d80907`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparison, and headless smoke checks passed. The release job was skipped; no release was published.
 - The 20,000-entity Flecs/EnTT comparison measured median times per 30-frame sample of 1.369/3.172 ms on the Windows runner and 0.267/1.647 ms on the Linux runner. These are CI observations, not low-end hardware results or a final backend decision.
-- The renderer implementation is awaiting the next Windows/Linux GitHub Actions build and test run. Hosted runners do not provide a visible Vulkan window, so graphical presentation has not been smoke-tested there.
+- GitHub Actions run [#23](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49512346280) at commit `a5c972819176f15f5a202eb154ccc3eeed088619`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed. The publish job was skipped because no version tag was pushed.
+- Hosted runners do not provide a visible Vulkan window, so graphical presentation has not been smoke-tested there.
 
 ## Known limitations
 
