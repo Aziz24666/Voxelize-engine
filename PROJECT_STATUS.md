@@ -34,6 +34,8 @@
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
+- GitHub Actions run [#20](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49503106864) at commit `cab72cb47069e3d3c49efb9b25c20d8462d80907`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparison, and headless smoke checks passed. The release job was skipped; no release was published.
+- The 20,000-entity Flecs/EnTT comparison measured median times per 30-frame sample of 1.369/3.172 ms on the Windows runner and 0.267/1.647 ms on the Linux runner. These are CI observations, not low-end hardware results or a final backend decision.
 
 ## Known limitations
 
