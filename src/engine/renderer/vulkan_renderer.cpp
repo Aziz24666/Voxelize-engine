@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -19,14 +20,10 @@ namespace {
 
 constexpr std::uint32_t kFramesInFlight = 2;
 
-core::Status BootstrapFailure(std::string_view operation, const vkb::Error& error) {
+core::Status BootstrapFailure(std::string_view operation, const std::error_code& error) {
     std::string message(operation);
     message += ": ";
-    message += error.type.message();
-    for (const std::string& reason : error.detailed_failure_reasons) {
-        message += "\n  ";
-        message += reason;
-    }
+    message += error.message();
     return core::Status::Error(core::StatusCode::InitializationFailed, message);
 }
 
