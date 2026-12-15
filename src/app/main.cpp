@@ -24,8 +24,13 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <vector>
 
 namespace {
+
+constexpr std::size_t kDemoWorldChunksPerAxis = 6;
+constexpr std::size_t kDemoWorldChunkCount =
+    kDemoWorldChunksPerAxis * kDemoWorldChunksPerAxis;
 
 std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value) {
     using voxelize::core::PerformanceTier;
@@ -37,6 +42,20 @@ std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value)
     }
     if (value == "high") {
         return PerformanceTier::High;
+    }
+    return std::nullopt;
+}
+
+std::optional<voxelize::renderer::GpuPreference> ParseGpuPreference(std::string_view value) {
+    using voxelize::renderer::GpuPreference;
+    if (value == "auto") {
+        return GpuPreference::Automatic;
+    }
+    if (value == "integrated") {
+        return GpuPreference::Integrated;
+    }
+    if (value == "discrete") {
+        return GpuPreference::Discrete;
     }
     return std::nullopt;
 }
@@ -149,6 +168,7 @@ int main(int argc, char** argv) {
     bool diagnostics = false;
     std::size_t frame_limit = 0;
     std::optional<voxelize::core::PerformanceTier> requested_tier;
+    auto gpu_preference = voxelize::renderer::GpuPreference::Automatic;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
@@ -167,6 +187,18 @@ int main(int argc, char** argv) {
                 std::cerr << "--quality requires low, medium, or high\n";
                 return 2;
             }
+        } else if (argument == "--gpu") {
+            if (i + 1 >= argc) {
+                std::cerr << "--gpu requires auto, integrated, or discrete\n";
+                return 2;
+            }
+            const std::string_view value(argv[++i]);
+            const auto preference = ParseGpuPreference(value);
+            if (!preference) {
+                std::cerr << "--gpu requires auto, integrated, or discrete\n";
+                return 2;
+            }
+            gpu_preference = *preference;
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {
                 std::cerr << "--frames requires a positive integer\n";
@@ -187,7 +219,8 @@ int main(int argc, char** argv) {
         } else if (argument == "--help") {
             std::cout << "Voxelize Engine " << VOXELIZE_VERSION << "\n"
                       << "Usage: voxelize_app [--headless] [--frames count] "
-                         "[--quality low|medium|high] [--diagnostics]\n"
+                         "[--quality low|medium|high] [--gpu auto|integrated|discrete] "
+                         "[--diagnostics]\n"
                       << "Window controls: WASD move, Q/E vertical, arrow keys look.\n";
             return 0;
         } else {
@@ -216,9 +249,11 @@ int main(int argc, char** argv) {
     }
 
     voxelize::renderer::VulkanRenderer renderer;
-    std::array<voxelize::renderer::MeshHandle, 3> visible_meshes{};
+    std::vector<voxelize::renderer::MeshHandle> visible_meshes;
+    visible_meshes.reserve(kDemoWorldChunkCount + 1);
+    std::size_t voxel_triangle_count = 0;
     if (!headless) {
-        const auto renderer_status = renderer.Initialize(application.Window());
+        const auto renderer_status = renderer.Initialize(application.Window(), gpu_preference);
         if (!renderer_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
             return 1;
@@ -226,28 +261,58 @@ int main(int argc, char** argv) {
 
         using voxelize::world::ChunkCoordinate;
         using voxelize::world::VoxelChunk;
-        const ChunkCoordinate west_position{0, 0, 0};
-        const ChunkCoordinate east_position{1, 0, 0};
-        const auto west_chunk = VoxelChunk::CreateDemoTerrain(west_position);
-        const auto east_chunk = VoxelChunk::CreateDemoTerrain(east_position);
-        const voxelize::world::VoxelChunkNeighbors west_neighbors{.positive_x = &east_chunk};
-        const voxelize::world::VoxelChunkNeighbors east_neighbors{.negative_x = &west_chunk};
-        const std::array<voxelize::geometry::MeshData, 2> terrain_meshes{
-            west_chunk.BuildMesh(west_position, west_neighbors),
-            east_chunk.BuildMesh(east_position, east_neighbors),
-        };
-        for (std::size_t index = 0; index < terrain_meshes.size(); ++index) {
-            const auto mesh_status = renderer.CreateMesh(terrain_meshes[index], visible_meshes[index]);
-            if (!mesh_status) {
-                voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
-                return 1;
+        std::vector<ChunkCoordinate> chunk_coordinates;
+        std::vector<VoxelChunk> chunks;
+        chunk_coordinates.reserve(kDemoWorldChunkCount);
+        chunks.reserve(kDemoWorldChunkCount);
+        for (std::size_t z = 0; z < kDemoWorldChunksPerAxis; ++z) {
+            for (std::size_t x = 0; x < kDemoWorldChunksPerAxis; ++x) {
+                const ChunkCoordinate coordinate{
+                    static_cast<std::int32_t>(x),
+                    0,
+                    static_cast<std::int32_t>(z),
+                };
+                chunk_coordinates.push_back(coordinate);
+                chunks.push_back(VoxelChunk::CreateDemoTerrain(coordinate));
             }
         }
-        const auto prop_status = renderer.CreateMesh(prop_mesh, visible_meshes.back());
+
+        for (std::size_t z = 0; z < kDemoWorldChunksPerAxis; ++z) {
+            for (std::size_t x = 0; x < kDemoWorldChunksPerAxis; ++x) {
+                const std::size_t index = z * kDemoWorldChunksPerAxis + x;
+                voxelize::world::VoxelChunkNeighbors neighbors{};
+                if (x > 0) {
+                    neighbors.negative_x = &chunks[index - 1];
+                }
+                if (x + 1 < kDemoWorldChunksPerAxis) {
+                    neighbors.positive_x = &chunks[index + 1];
+                }
+                if (z > 0) {
+                    neighbors.negative_z = &chunks[index - kDemoWorldChunksPerAxis];
+                }
+                if (z + 1 < kDemoWorldChunksPerAxis) {
+                    neighbors.positive_z = &chunks[index + kDemoWorldChunksPerAxis];
+                }
+
+                const auto terrain_mesh = chunks[index].BuildMesh(chunk_coordinates[index], neighbors);
+                voxel_triangle_count += terrain_mesh.indices.size() / 3;
+                voxelize::renderer::MeshHandle terrain_handle;
+                const auto mesh_status = renderer.CreateMesh(terrain_mesh, terrain_handle);
+                if (!mesh_status) {
+                    voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
+                    return 1;
+                }
+                visible_meshes.push_back(terrain_handle);
+            }
+        }
+
+        voxelize::renderer::MeshHandle prop_handle;
+        const auto prop_status = renderer.CreateMesh(prop_mesh, prop_handle);
         if (!prop_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, prop_status.Message());
             return 1;
         }
+        visible_meshes.push_back(prop_handle);
     }
 
     const voxelize::core::HardwareInfo hardware = voxelize::platform::DetectHardware();
@@ -307,6 +372,15 @@ int main(int argc, char** argv) {
         const auto timing = frame_profiler.Snapshot();
         std::cout << std::fixed << std::setprecision(2)
                   << "\nVoxelize diagnostics\n"
+                  << "Voxel workload: " << (headless ? 0 : kDemoWorldChunkCount)
+                  << " chunks, " << voxel_triangle_count << " triangles\n"
+                  << "GPU preference: "
+                  << (gpu_preference == voxelize::renderer::GpuPreference::Integrated
+                          ? "integrated"
+                          : (gpu_preference == voxelize::renderer::GpuPreference::Discrete
+                                 ? "discrete"
+                                 : "auto"))
+                  << '\n'
                   << "CPU logical cores: " << hardware.logical_cpu_cores << '\n'
                   << "System memory: "
                   << static_cast<double>(hardware.physical_memory_bytes) / kBytesPerMiB

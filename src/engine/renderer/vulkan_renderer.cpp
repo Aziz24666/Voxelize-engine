@@ -247,7 +247,9 @@ struct VulkanRenderer::Impl final {
     std::uint32_t current_frame{};
     bool initialized{};
 
-    [[nodiscard]] core::Status Initialize(SDL_Window* target_window) {
+    [[nodiscard]] core::Status Initialize(
+        SDL_Window* target_window,
+        GpuPreference gpu_preference) {
         renderer_identifier = AllocateRendererIdentifier();
         if (renderer_identifier == 0) {
             return core::Status::Error(
@@ -282,9 +284,18 @@ struct VulkanRenderer::Impl final {
                 std::string("SDL could not create a Vulkan surface: ") + SDL_GetError());
         }
 
-        auto physical_result = vkb::PhysicalDeviceSelector{instance, surface}
-            .set_minimum_version(VK_API_VERSION_1_0)
-            .select();
+        vkb::PhysicalDeviceSelector physical_device_selector{instance, surface};
+        physical_device_selector.set_minimum_version(VK_API_VERSION_1_0);
+        if (gpu_preference == GpuPreference::Integrated) {
+            physical_device_selector
+                .prefer_gpu_device_type(vkb::PreferredDeviceType::integrated)
+                .allow_any_gpu_device_type(false);
+        } else if (gpu_preference == GpuPreference::Discrete) {
+            physical_device_selector
+                .prefer_gpu_device_type(vkb::PreferredDeviceType::discrete)
+                .allow_any_gpu_device_type(false);
+        }
+        auto physical_result = physical_device_selector.select();
         if (!physical_result) {
             return BootstrapFailure("Vulkan physical-device selection", physical_result.error());
         }
@@ -446,8 +457,7 @@ struct VulkanRenderer::Impl final {
         vkGetPhysicalDeviceProperties(physical_device.physical_device, &properties);
         timestamp_valid_bits = queue_families[graphics_queue_index].timestampValidBits;
         timestamp_period_ns = properties.limits.timestampPeriod;
-        if (timestamp_valid_bits == 0 || !properties.limits.timestampComputeAndGraphics ||
-            timestamp_period_ns <= 0.0F) {
+        if (timestamp_valid_bits == 0 || timestamp_period_ns <= 0.0F) {
             timestamp_valid_bits = 0;
             return core::Status::Ok();
         }
@@ -1669,7 +1679,7 @@ VulkanRenderer::~VulkanRenderer() {
     }
 }
 
-core::Status VulkanRenderer::Initialize(SDL_Window* window) {
+core::Status VulkanRenderer::Initialize(SDL_Window* window, GpuPreference gpu_preference) {
     if (impl_ == nullptr) {
         impl_ = std::make_unique<Impl>();
     }
@@ -1680,7 +1690,7 @@ core::Status VulkanRenderer::Initialize(SDL_Window* window) {
         return core::Status::Error(core::StatusCode::InvalidArgument, "Vulkan renderer requires an SDL window.");
     }
 
-    const core::Status status = impl_->Initialize(window);
+    const core::Status status = impl_->Initialize(window, gpu_preference);
     if (!status) {
         impl_->Shutdown();
     }

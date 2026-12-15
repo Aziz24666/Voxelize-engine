@@ -36,6 +36,12 @@ struct CameraState final {
     float pitch_radians{-0.42655604F};
 };
 
+enum class GpuPreference : std::uint8_t {
+    Automatic,
+    Integrated,
+    Discrete,
+};
+
 class VulkanRenderer final {
 public:
     VulkanRenderer();
@@ -44,7 +50,9 @@ public:
     VulkanRenderer(const VulkanRenderer&) = delete;
     VulkanRenderer& operator=(const VulkanRenderer&) = delete;
 
-    [[nodiscard]] core::Status Initialize(SDL_Window* window);
+    [[nodiscard]] core::Status Initialize(
+        SDL_Window* window,
+        GpuPreference gpu_preference = GpuPreference::Automatic);
     [[nodiscard]] core::Status CreateMesh(const geometry::MeshData& mesh, MeshHandle& handle);
     [[nodiscard]] core::Status DestroyMesh(MeshHandle handle);
     [[nodiscard]] core::Status Render(
