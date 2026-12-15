@@ -1,7 +1,9 @@
 # Project status
 
-**Released version:** 0.1.0  
-**Current milestone:** Phase 2 — Performance infrastructure (implemented and verified; v0.2.0 release pending)
+**Released version:** 0.2.0
+
+**Current milestone:** Phase 2 — Performance infrastructure (implemented, tested, and released)
+
 **Last updated:** 2026-12-15
 
 ## Implemented
@@ -28,7 +30,8 @@
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
 - Performance: not measured; the renderer and voxel workload do not exist yet.
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
-- v0.2.0 Windows/Linux release: pending tag workflow.
+- GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
+- GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
 
 ## Known limitations
 
