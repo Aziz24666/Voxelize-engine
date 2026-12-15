@@ -101,7 +101,7 @@ TEST(ResourceBudgetTests, RejectsOvercommitAndReleasesMovedReservation) {
     auto reservation = budgets.TryReserve(voxelize::core::ResourcePool::World, 80);
     ASSERT_TRUE(reservation.has_value());
     EXPECT_FALSE(budgets.TryReserve(voxelize::core::ResourcePool::World, 21).has_value());
-    EXPECT_FALSE(budgets.TryReserve(voxelize::core::ResourcePool::Renderer, 1).has_value());
+    EXPECT_FALSE(budgets.TryReserve(voxelize::core::ResourcePool::Simulation, 1).has_value());
     EXPECT_FALSE(budgets.TryReserve(static_cast<voxelize::core::ResourcePool>(99), 1).has_value());
 
     auto moved_reservation = std::move(*reservation);
