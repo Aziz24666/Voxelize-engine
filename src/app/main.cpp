@@ -3,6 +3,7 @@
 #include "core/logger.hpp"
 #include "core/performance_profile.hpp"
 #include "core/resource_budget.hpp"
+#include "geometry/mesh_data.hpp"
 #include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
 #include "platform/hardware_detection.hpp"
@@ -14,6 +15,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <iostream>
 #include <iomanip>
 #include <optional>
@@ -39,6 +41,46 @@ std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value)
 
 double ToMilliseconds(double seconds) {
     return seconds * 1000.0;
+}
+
+void AppendDemoTriangle(
+    voxelize::geometry::MeshData& mesh,
+    const std::array<std::array<float, 3>, 3>& positions,
+    const std::array<float, 3>& color) {
+    const auto base_index = static_cast<std::uint32_t>(mesh.vertices.size());
+    for (const auto& position : positions) {
+        voxelize::geometry::MeshVertex vertex{};
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            vertex.position[axis] = position[axis];
+            vertex.color[axis] = color[axis];
+        }
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices.insert(mesh.indices.end(), {base_index, base_index + 1, base_index + 2});
+}
+
+voxelize::geometry::MeshData CreateDemoPyramidMesh() {
+    constexpr std::array<float, 3> sand{0.62F, 0.45F, 0.27F};
+    constexpr std::array<float, 3> gold{0.94F, 0.61F, 0.18F};
+    constexpr std::array<float, 3> orange{0.85F, 0.34F, 0.12F};
+    constexpr std::array<float, 3> yellow{0.98F, 0.78F, 0.28F};
+
+    constexpr std::array<float, 3> a{8.0F, 7.0F, 11.0F};
+    constexpr std::array<float, 3> b{10.0F, 7.0F, 11.0F};
+    constexpr std::array<float, 3> c{10.0F, 7.0F, 13.0F};
+    constexpr std::array<float, 3> d{8.0F, 7.0F, 13.0F};
+    constexpr std::array<float, 3> tip{9.0F, 10.0F, 12.0F};
+
+    voxelize::geometry::MeshData mesh;
+    mesh.vertices.reserve(18);
+    mesh.indices.reserve(18);
+    AppendDemoTriangle(mesh, {a, d, c}, sand);
+    AppendDemoTriangle(mesh, {a, c, b}, sand);
+    AppendDemoTriangle(mesh, {a, b, tip}, gold);
+    AppendDemoTriangle(mesh, {b, c, tip}, orange);
+    AppendDemoTriangle(mesh, {c, d, tip}, yellow);
+    AppendDemoTriangle(mesh, {d, a, tip}, gold);
+    return mesh;
 }
 
 } // namespace
@@ -98,6 +140,14 @@ int main(int argc, char** argv) {
         frame_limit = 1;
     }
 
+    const voxelize::geometry::MeshData prop_mesh = CreateDemoPyramidMesh();
+    if (!voxelize::geometry::IsValidTriangleMesh(prop_mesh)) {
+        voxelize::core::Log(
+            voxelize::core::LogLevel::Critical,
+            "The conventional demo mesh is invalid.");
+        return 1;
+    }
+
     voxelize::platform::SdlApplication application;
     const auto status = application.Initialize(headless, "Voxelize Engine", 1280, 720);
     if (!status) {
@@ -106,7 +156,7 @@ int main(int argc, char** argv) {
     }
 
     voxelize::renderer::VulkanRenderer renderer;
-    std::array<voxelize::renderer::MeshHandle, 2> visible_meshes{};
+    std::array<voxelize::renderer::MeshHandle, 3> visible_meshes{};
     if (!headless) {
         const auto renderer_status = renderer.Initialize(application.Window());
         if (!renderer_status) {
@@ -132,6 +182,11 @@ int main(int argc, char** argv) {
                 voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
                 return 1;
             }
+        }
+        const auto prop_status = renderer.CreateMesh(prop_mesh, visible_meshes.back());
+        if (!prop_status) {
+            voxelize::core::Log(voxelize::core::LogLevel::Critical, prop_status.Message());
+            return 1;
         }
     }
 

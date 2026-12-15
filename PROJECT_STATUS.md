@@ -25,6 +25,10 @@
 - Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The demo renders two adjacent chunks.
 
+## In development
+
+- The mixed render scene now includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode; Windows/Linux Actions verification is pending.
+
 ## Verification and release
 
 - Repository inspection: complete; the starting repository contained only THIRD_PARTY.md.
@@ -48,7 +52,7 @@
 
 ## Known limitations
 
-- The demo draws two fixed adjacent chunks with a fixed camera. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, ordinary meshes, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
+- The demo uses two fixed adjacent chunks and a generated conventional pyramid with a fixed camera. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, additional ordinary assets, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No dynamic world/chunk manager, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.
