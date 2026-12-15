@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <limits>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -25,17 +27,79 @@ namespace {
 
 constexpr std::uint32_t kFramesInFlight = 2;
 using Matrix4 = std::array<float, 16>;
+using Vector3 = std::array<float, 3>;
 
 struct Vertex final {
     float position[3];
     float color[3];
 };
 
-constexpr std::array<Vertex, 3> kTestTriangle{{
-    {{-0.85F, -0.65F, 0.0F}, {0.98F, 0.24F, 0.16F}},
-    {{0.85F, -0.65F, 0.0F}, {0.20F, 0.88F, 0.42F}},
-    {{0.0F, 0.78F, 0.0F}, {0.22F, 0.48F, 1.0F}},
+constexpr float kCubeExtent = 0.75F;
+constexpr std::array<Vertex, 24> kTestCubeVertices{{
+    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
+    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
+    {{kCubeExtent, kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
+    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
+    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
+    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
+    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
+    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
+    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.20F, 0.88F, 0.42F}},
+    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.88F, 0.42F}},
+    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.88F, 0.42F}},
+    {{kCubeExtent, kCubeExtent, kCubeExtent}, {0.20F, 0.88F, 0.42F}},
+    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {1.0F, 0.48F, 0.12F}},
+    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {1.0F, 0.48F, 0.12F}},
+    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.48F, 0.12F}},
+    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.48F, 0.12F}},
+    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.82F, 0.16F}},
+    {{kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.82F, 0.16F}},
+    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.82F, 0.16F}},
+    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.82F, 0.16F}},
+    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.68F, 0.30F, 0.92F}},
+    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.68F, 0.30F, 0.92F}},
+    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.68F, 0.30F, 0.92F}},
+    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {0.68F, 0.30F, 0.92F}},
 }};
+constexpr std::array<std::uint32_t, 36> kTestCubeIndices{{
+    0, 1, 2, 0, 2, 3,  // front
+    4, 5, 6, 4, 6, 7,  // back
+    8, 9, 10, 8, 10, 11,
+    12, 13, 14, 12, 14, 15,
+    16, 17, 18, 16, 18, 19,
+    20, 21, 22, 20, 22, 23,
+}};
+
+struct GpuMesh final {
+    VkBuffer vertex_buffer{VK_NULL_HANDLE};
+    VmaAllocation vertex_allocation{VK_NULL_HANDLE};
+    VkBuffer index_buffer{VK_NULL_HANDLE};
+    VmaAllocation index_allocation{VK_NULL_HANDLE};
+    std::uint32_t index_count{};
+};
+
+struct DepthAttachment final {
+    VkImage image{VK_NULL_HANDLE};
+    VmaAllocation allocation{VK_NULL_HANDLE};
+    VkImageView view{VK_NULL_HANDLE};
+};
+
+float Dot(const Vector3& left, const Vector3& right) noexcept {
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+
+Vector3 Normalize(const Vector3& value) noexcept {
+    const float length = std::sqrt(Dot(value, value));
+    return {value[0] / length, value[1] / length, value[2] / length};
+}
+
+Vector3 Cross(const Vector3& left, const Vector3& right) noexcept {
+    return {
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    };
+}
 
 Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
     Matrix4 result{};
@@ -53,7 +117,6 @@ Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
 Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept {
     constexpr float kNearPlane = 0.1F;
     constexpr float kFarPlane = 100.0F;
-    constexpr float kCameraDistance = 2.5F;
     constexpr float kFieldOfViewRadians = 1.0471975512F;
 
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
@@ -66,11 +129,26 @@ Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept
     projection[11] = -1.0F;
     projection[14] = (kNearPlane * kFarPlane) / (kNearPlane - kFarPlane);
 
+    constexpr Vector3 eye{2.4F, 1.8F, 3.4F};
+    constexpr Vector3 target{0.0F, 0.0F, 0.0F};
+    constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
+    const Vector3 forward = Normalize({target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]});
+    const Vector3 right = Normalize(Cross(forward, world_up));
+    const Vector3 up = Cross(right, forward);
+
     Matrix4 view{};
-    view[0] = 1.0F;
-    view[5] = 1.0F;
-    view[10] = 1.0F;
-    view[14] = -kCameraDistance;
+    view[0] = right[0];
+    view[4] = right[1];
+    view[8] = right[2];
+    view[12] = -Dot(right, eye);
+    view[1] = up[0];
+    view[5] = up[1];
+    view[9] = up[2];
+    view[13] = -Dot(up, eye);
+    view[2] = -forward[0];
+    view[6] = -forward[1];
+    view[10] = -forward[2];
+    view[14] = Dot(forward, eye);
     view[15] = 1.0F;
     return Multiply(projection, view);
 }
@@ -99,14 +177,15 @@ struct VulkanRenderer::Impl final {
     vkb::Device device;
     vkb::Swapchain swapchain;
     VmaAllocator allocator{VK_NULL_HANDLE};
-    VkBuffer vertex_buffer{VK_NULL_HANDLE};
-    VmaAllocation vertex_allocation{VK_NULL_HANDLE};
+    GpuMesh test_mesh;
     VkQueue graphics_queue{VK_NULL_HANDLE};
     VkQueue present_queue{VK_NULL_HANDLE};
     VkRenderPass render_pass{VK_NULL_HANDLE};
     VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
     VkPipeline graphics_pipeline{VK_NULL_HANDLE};
+    VkFormat depth_format{VK_FORMAT_UNDEFINED};
     std::vector<VkImageView> image_views;
+    std::vector<DepthAttachment> depth_attachments;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool command_pool{VK_NULL_HANDLE};
     std::array<VkCommandBuffer, kFramesInFlight> command_buffers{};
@@ -176,7 +255,7 @@ struct VulkanRenderer::Impl final {
         if (!allocator_status) {
             return allocator_status;
         }
-        const core::Status mesh_status = CreateTestMesh();
+        const core::Status mesh_status = CreateMesh(kTestCubeVertices, kTestCubeIndices, test_mesh);
         if (!mesh_status) {
             return mesh_status;
         }
@@ -255,11 +334,31 @@ struct VulkanRenderer::Impl final {
         return core::Status::Ok();
     }
 
-    [[nodiscard]] core::Status CreateTestMesh() {
+    void DestroyBuffer(VkBuffer& buffer, VmaAllocation& allocation) noexcept {
+        if (buffer != VK_NULL_HANDLE && allocator != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator, buffer, allocation);
+        }
+        buffer = VK_NULL_HANDLE;
+        allocation = VK_NULL_HANDLE;
+    }
+
+    void DestroyMesh(GpuMesh& mesh) noexcept {
+        DestroyBuffer(mesh.vertex_buffer, mesh.vertex_allocation);
+        DestroyBuffer(mesh.index_buffer, mesh.index_allocation);
+        mesh.index_count = 0;
+    }
+
+    [[nodiscard]] core::Status CreateMappedBuffer(
+        const void* data,
+        VkDeviceSize size,
+        VkBufferUsageFlags usage,
+        VkBuffer& buffer,
+        VmaAllocation& allocation,
+        std::string_view purpose) {
         VkBufferCreateInfo buffer_info{};
         buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
-        buffer_info.size = sizeof(kTestTriangle);
-        buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        buffer_info.size = size;
+        buffer_info.usage = usage;
         buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
 
         VmaAllocationCreateInfo allocation_info{};
@@ -272,26 +371,69 @@ struct VulkanRenderer::Impl final {
             allocator,
             &buffer_info,
             &allocation_info,
-            &vertex_buffer,
-            &vertex_allocation,
+            &buffer,
+            &allocation,
             &allocation_result);
         if (result != VK_SUCCESS) {
-            return VulkanFailure("vmaCreateBuffer(test mesh)", result);
+            return VulkanFailure("vmaCreateBuffer(mesh)", result);
         }
         if (allocation_result.pMappedData == nullptr) {
+            DestroyBuffer(buffer, allocation);
             return core::Status::Error(
                 core::StatusCode::InitializationFailed,
-                "VMA did not map the test mesh vertex buffer.");
+                "VMA did not map a mesh buffer.");
         }
-        std::memcpy(allocation_result.pMappedData, kTestTriangle.data(), sizeof(kTestTriangle));
-        const VkResult flush_result = vmaFlushAllocation(
-            allocator,
-            vertex_allocation,
-            0,
-            VK_WHOLE_SIZE);
+        std::memcpy(allocation_result.pMappedData, data, static_cast<std::size_t>(size));
+        const VkResult flush_result = vmaFlushAllocation(allocator, allocation, 0, VK_WHOLE_SIZE);
         if (flush_result != VK_SUCCESS) {
-            return VulkanFailure("vmaFlushAllocation(test mesh)", flush_result);
+            DestroyBuffer(buffer, allocation);
+            return VulkanFailure(
+                std::string("vmaFlushAllocation(") + std::string(purpose) + ")",
+                flush_result);
         }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateMesh(
+        std::span<const Vertex> vertices,
+        std::span<const std::uint32_t> indices,
+        GpuMesh& mesh) {
+        if (vertices.empty() || indices.empty() || indices.size() % 3 != 0 ||
+            indices.size() > std::numeric_limits<std::uint32_t>::max()) {
+            return core::Status::Error(
+                core::StatusCode::InvalidArgument,
+                "A GPU mesh requires non-empty triangle-list data within Vulkan size limits.");
+        }
+        for (const std::uint32_t index : indices) {
+            if (index >= vertices.size()) {
+                return core::Status::Error(
+                    core::StatusCode::InvalidArgument,
+                    "A GPU mesh index is outside the vertex array.");
+            }
+        }
+
+        core::Status status = CreateMappedBuffer(
+            vertices.data(),
+            static_cast<VkDeviceSize>(vertices.size_bytes()),
+            VK_BUFFER_USAGE_VERTEX_BUFFER_BIT,
+            mesh.vertex_buffer,
+            mesh.vertex_allocation,
+            "vertex buffer");
+        if (!status) {
+            return status;
+        }
+        status = CreateMappedBuffer(
+            indices.data(),
+            static_cast<VkDeviceSize>(indices.size_bytes()),
+            VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
+            mesh.index_buffer,
+            mesh.index_allocation,
+            "index buffer");
+        if (!status) {
+            DestroyMesh(mesh);
+            return status;
+        }
+        mesh.index_count = static_cast<std::uint32_t>(indices.size());
         return core::Status::Ok();
     }
 
@@ -421,6 +563,14 @@ struct VulkanRenderer::Impl final {
         multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
         multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
 
+        VkPipelineDepthStencilStateCreateInfo depth_stencil{};
+        depth_stencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+        depth_stencil.depthTestEnable = VK_TRUE;
+        depth_stencil.depthWriteEnable = VK_TRUE;
+        depth_stencil.depthCompareOp = VK_COMPARE_OP_LESS;
+        depth_stencil.depthBoundsTestEnable = VK_FALSE;
+        depth_stencil.stencilTestEnable = VK_FALSE;
+
         VkPipelineColorBlendAttachmentState blend_attachment{};
         blend_attachment.colorWriteMask =
             VK_COLOR_COMPONENT_R_BIT |
@@ -450,6 +600,7 @@ struct VulkanRenderer::Impl final {
         pipeline_info.pViewportState = &viewport_state;
         pipeline_info.pRasterizationState = &rasterization;
         pipeline_info.pMultisampleState = &multisampling;
+        pipeline_info.pDepthStencilState = &depth_stencil;
         pipeline_info.pColorBlendState = &color_blending;
         pipeline_info.pDynamicState = &dynamic_state;
         pipeline_info.layout = pipeline_layout;
@@ -467,6 +618,95 @@ struct VulkanRenderer::Impl final {
         vkDestroyShaderModule(device.device, vertex_shader, nullptr);
         if (result != VK_SUCCESS) {
             return VulkanFailure("vkCreateGraphicsPipelines", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] VkFormat FindDepthFormat() const noexcept {
+        constexpr std::array<VkFormat, 3> candidates{
+            VK_FORMAT_D32_SFLOAT,
+            VK_FORMAT_D24_UNORM_S8_UINT,
+            VK_FORMAT_D16_UNORM,
+        };
+        for (const VkFormat format : candidates) {
+            VkFormatProperties properties{};
+            vkGetPhysicalDeviceFormatProperties(
+                physical_device.physical_device,
+                format,
+                &properties);
+            if ((properties.optimalTilingFeatures &
+                 VK_FORMAT_FEATURE_DEPTH_STENCIL_ATTACHMENT_BIT) != 0) {
+                return format;
+            }
+        }
+        return VK_FORMAT_UNDEFINED;
+    }
+
+    void DestroyDepthAttachments() noexcept {
+        for (DepthAttachment& attachment : depth_attachments) {
+            if (attachment.view != VK_NULL_HANDLE && device.device != VK_NULL_HANDLE) {
+                vkDestroyImageView(device.device, attachment.view, nullptr);
+            }
+            if (attachment.image != VK_NULL_HANDLE && allocator != VK_NULL_HANDLE) {
+                vmaDestroyImage(allocator, attachment.image, attachment.allocation);
+            }
+            attachment = {};
+        }
+        depth_attachments.clear();
+        depth_format = VK_FORMAT_UNDEFINED;
+    }
+
+    [[nodiscard]] core::Status CreateDepthAttachments() {
+        depth_format = FindDepthFormat();
+        if (depth_format == VK_FORMAT_UNDEFINED) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                "The selected Vulkan device has no supported depth attachment format.");
+        }
+
+        depth_attachments.resize(image_views.size());
+        for (DepthAttachment& attachment : depth_attachments) {
+            VkImageCreateInfo image_info{};
+            image_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+            image_info.imageType = VK_IMAGE_TYPE_2D;
+            image_info.format = depth_format;
+            image_info.extent = {swapchain.extent.width, swapchain.extent.height, 1};
+            image_info.mipLevels = 1;
+            image_info.arrayLayers = 1;
+            image_info.samples = VK_SAMPLE_COUNT_1_BIT;
+            image_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+            image_info.usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT;
+            image_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+            image_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+
+            VmaAllocationCreateInfo allocation_info{};
+            allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
+            allocation_info.requiredFlags = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+            VkResult result = vmaCreateImage(
+                allocator,
+                &image_info,
+                &allocation_info,
+                &attachment.image,
+                &attachment.allocation,
+                nullptr);
+            if (result != VK_SUCCESS) {
+                return VulkanFailure("vmaCreateImage(depth attachment)", result);
+            }
+
+            VkImageViewCreateInfo view_info{};
+            view_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+            view_info.image = attachment.image;
+            view_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            view_info.format = depth_format;
+            view_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            view_info.subresourceRange.baseMipLevel = 0;
+            view_info.subresourceRange.levelCount = 1;
+            view_info.subresourceRange.baseArrayLayer = 0;
+            view_info.subresourceRange.layerCount = 1;
+            result = vkCreateImageView(device.device, &view_info, nullptr, &attachment.view);
+            if (result != VK_SUCCESS) {
+                return VulkanFailure("vkCreateImageView(depth attachment)", result);
+            }
         }
         return core::Status::Ok();
     }
@@ -501,6 +741,11 @@ struct VulkanRenderer::Impl final {
             }
         }
 
+        const core::Status depth_status = CreateDepthAttachments();
+        if (!depth_status) {
+            return depth_status;
+        }
+
         VkAttachmentDescription color_attachment{};
         color_attachment.format = swapchain.image_format;
         color_attachment.samples = VK_SAMPLE_COUNT_1_BIT;
@@ -511,26 +756,51 @@ struct VulkanRenderer::Impl final {
         color_attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         color_attachment.finalLayout = VK_IMAGE_LAYOUT_PRESENT_SRC_KHR;
 
+        VkAttachmentDescription depth_attachment{};
+        depth_attachment.format = depth_format;
+        depth_attachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        depth_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        depth_attachment.storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth_attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        depth_attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        depth_attachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        depth_attachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+
         VkAttachmentReference color_reference{};
         color_reference.attachment = 0;
         color_reference.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+
+        VkAttachmentReference depth_reference{};
+        depth_reference.attachment = 1;
+        depth_reference.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
 
         VkSubpassDescription subpass{};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         subpass.colorAttachmentCount = 1;
         subpass.pColorAttachments = &color_reference;
+        subpass.pDepthStencilAttachment = &depth_reference;
 
         VkSubpassDependency dependency{};
         dependency.srcSubpass = VK_SUBPASS_EXTERNAL;
         dependency.dstSubpass = 0;
-        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
-        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        dependency.srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependency.dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT |
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT |
+            VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        dependency.dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT |
+            VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+
+        const std::array<VkAttachmentDescription, 2> attachments{
+            color_attachment,
+            depth_attachment,
+        };
 
         VkRenderPassCreateInfo render_pass_info{};
         render_pass_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        render_pass_info.attachmentCount = 1;
-        render_pass_info.pAttachments = &color_attachment;
+        render_pass_info.attachmentCount = static_cast<std::uint32_t>(attachments.size());
+        render_pass_info.pAttachments = attachments.data();
         render_pass_info.subpassCount = 1;
         render_pass_info.pSubpasses = &subpass;
         render_pass_info.dependencyCount = 1;
@@ -546,12 +816,16 @@ struct VulkanRenderer::Impl final {
         }
 
         framebuffers.reserve(image_views.size());
-        for (const VkImageView image_view : image_views) {
+        for (std::size_t index = 0; index < image_views.size(); ++index) {
+            const std::array<VkImageView, 2> framebuffer_attachments{
+                image_views[index],
+                depth_attachments[index].view,
+            };
             VkFramebufferCreateInfo framebuffer_info{};
             framebuffer_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
             framebuffer_info.renderPass = render_pass;
-            framebuffer_info.attachmentCount = 1;
-            framebuffer_info.pAttachments = &image_view;
+            framebuffer_info.attachmentCount = static_cast<std::uint32_t>(framebuffer_attachments.size());
+            framebuffer_info.pAttachments = framebuffer_attachments.data();
             framebuffer_info.width = swapchain.extent.width;
             framebuffer_info.height = swapchain.extent.height;
             framebuffer_info.layers = 1;
@@ -572,6 +846,7 @@ struct VulkanRenderer::Impl final {
             vkDestroyFramebuffer(device.device, framebuffer, nullptr);
         }
         framebuffers.clear();
+        DestroyDepthAttachments();
         if (graphics_pipeline != VK_NULL_HANDLE) {
             vkDestroyPipeline(device.device, graphics_pipeline, nullptr);
             graphics_pipeline = VK_NULL_HANDLE;
@@ -687,18 +962,20 @@ struct VulkanRenderer::Impl final {
             return VulkanFailure("vkBeginCommandBuffer", result);
         }
 
-        VkClearValue clear_value{};
-        clear_value.color.float32[0] = 0.035F;
-        clear_value.color.float32[1] = 0.055F;
-        clear_value.color.float32[2] = 0.085F;
-        clear_value.color.float32[3] = 1.0F;
+        std::array<VkClearValue, 2> clear_values{};
+        clear_values[0].color.float32[0] = 0.035F;
+        clear_values[0].color.float32[1] = 0.055F;
+        clear_values[0].color.float32[2] = 0.085F;
+        clear_values[0].color.float32[3] = 1.0F;
+        clear_values[1].depthStencil.depth = 1.0F;
+        clear_values[1].depthStencil.stencil = 0;
         VkRenderPassBeginInfo render_begin{};
         render_begin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
         render_begin.renderPass = render_pass;
         render_begin.framebuffer = framebuffers[image_index];
         render_begin.renderArea.extent = swapchain.extent;
-        render_begin.clearValueCount = 1;
-        render_begin.pClearValues = &clear_value;
+        render_begin.clearValueCount = static_cast<std::uint32_t>(clear_values.size());
+        render_begin.pClearValues = clear_values.data();
         vkCmdBeginRenderPass(command_buffer, &render_begin, VK_SUBPASS_CONTENTS_INLINE);
 
         VkViewport viewport{};
@@ -712,7 +989,8 @@ struct VulkanRenderer::Impl final {
         vkCmdSetScissor(command_buffer, 0, 1, &scissor);
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
         constexpr VkDeviceSize vertex_offset = 0;
-        vkCmdBindVertexBuffers(command_buffer, 0, 1, &vertex_buffer, &vertex_offset);
+        vkCmdBindVertexBuffers(command_buffer, 0, 1, &test_mesh.vertex_buffer, &vertex_offset);
+        vkCmdBindIndexBuffer(command_buffer, test_mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         const Matrix4 camera = CameraViewProjection(swapchain.extent.width, swapchain.extent.height);
         vkCmdPushConstants(
             command_buffer,
@@ -721,7 +999,7 @@ struct VulkanRenderer::Impl final {
             0,
             static_cast<std::uint32_t>(sizeof(camera)),
             camera.data());
-        vkCmdDraw(command_buffer, static_cast<std::uint32_t>(kTestTriangle.size()), 1, 0, 0);
+        vkCmdDrawIndexed(command_buffer, test_mesh.index_count, 1, 0, 0, 0);
         vkCmdEndRenderPass(command_buffer);
 
         result = vkEndCommandBuffer(command_buffer);
@@ -775,11 +1053,7 @@ struct VulkanRenderer::Impl final {
             command_buffers = {};
         }
         DestroySwapchain();
-        if (vertex_buffer != VK_NULL_HANDLE && allocator != VK_NULL_HANDLE) {
-            vmaDestroyBuffer(allocator, vertex_buffer, vertex_allocation);
-            vertex_buffer = VK_NULL_HANDLE;
-            vertex_allocation = VK_NULL_HANDLE;
-        }
+        DestroyMesh(test_mesh);
         if (pipeline_layout != VK_NULL_HANDLE && device.device != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device.device, pipeline_layout, nullptr);
             pipeline_layout = VK_NULL_HANDLE;
