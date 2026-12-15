@@ -1,7 +1,7 @@
 # Project status
 
 **Released version:** 0.1.0  
-**Current milestone:** Phase 2 — Performance infrastructure (implementation complete; CI verification pending)
+**Current milestone:** Phase 2 — Performance infrastructure (implemented and verified; v0.2.0 release pending)
 **Last updated:** 2026-12-15
 
 ## Implemented
@@ -23,11 +23,12 @@
 - Repository inspection: complete; the starting repository contained only THIRD_PARTY.md.
 - Local native build: unavailable because the current development environment has no C++ compiler/SDK.
 - GitHub Actions run #10, tag v0.1.0 at commit 62fb305dffa9087337603c4595aed02f042b0d79: Windows x64 and Ubuntu 22.04 x64 Release builds passed.
-- The native GoogleTest executable passed on both platforms (four test cases in one CTest target).
-- The headless application smoke check and package staging passed on both platforms.
+- The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
+- The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
 - Performance: not measured; the renderer and voxel workload do not exist yet.
-- Phase 2 GitHub Actions verification and v0.2.0 Windows/Linux release: pending.
+- GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
+- v0.2.0 Windows/Linux release: pending tag workflow.
 
 ## Known limitations
 

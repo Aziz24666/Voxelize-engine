@@ -1,8 +1,8 @@
 # Engine architecture
 
-**Status:** initial design, Phase 0. Decisions are provisional until validated against representative voxel workloads.  
+**Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** native Phase 1 foundation only. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
+**Current implementation:** Phase 1 native foundation plus Phase 2 performance infrastructure. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
 
 ## Design constraints
 
