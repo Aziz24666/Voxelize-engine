@@ -95,7 +95,7 @@ The current runtime detects logical CPU count and installed system RAM through S
 
 The reservation coordinator partitions the profile memory budget into world (45%), assets (20%), simulation (10%), and renderer host-memory (25%) pools. Low, medium, and high budgets use 20%, 30%, and 35% of installed RAM, capped at 2, 6, and 12 GiB; unknown RAM uses a conservative 1 GiB budget. Move-only RAII reservations prevent overcommit within each pool and release capacity when their owner is destroyed. Subsystems must request a reservation before allocating for the coordinator to account for that memory. These are policy limits, not process-wide allocation interception. Available RAM and GPU VRAM are not detected yet.
 
-`FrameProfiler` keeps the most recent 20,000 frame durations and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state. This is runtime telemetry, not a representative game benchmark; the fixed mixed renderer scene exists, but the acceptance targets below remain unmeasured until desktop runs are captured.
+`FrameProfiler` keeps the most recent 20,000 frame durations and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state. The first desktop capture on the NVIDIA MX330 is recorded in `BENCHMARK_BASELINE.md`; it used the fixed two-chunk-plus-pyramid scene and showed unstable p95/p99 tails. It is a development reference only: the profiler reports CPU loop intervals, not GPU timestamps, and the scene has no lighting or textured materials.
 
 ### Provisional acceptance targets
 
@@ -108,11 +108,11 @@ These are goals for a defined release build and reference scene, not measurement
 - Default job workers: leave at least one hardware thread for the foreground; cap the automatic worker count at eight until measurements justify a different policy.
 - Background generation, loading, and saving must not block the foreground thread on disk or task completion.
 
-The voxel scene fixture, view distance, and asset set must be fixed before results are compared. If a target proves inappropriate, record measurements and revise it explicitly.
+The two-chunk-plus-pyramid fixture, default camera, low profile, and 1280×720 window are now fixed for the initial reference capture. This is not yet representative enough for the Filament/Diligent comparison: add a small voxel material and lighting workload, then compare it on the current Vulkan renderer and candidates with GPU timestamps and the same build/asset settings. If an acceptance target proves inappropriate, record measurements and revise it explicitly.
 
 ### Benchmark method
 
-Use release builds; record OS, compiler, GPU/driver, CPU, memory, display resolution, power mode, and engine commit. Warm the scene for two minutes, then collect five one-minute runs with a fixed seed, camera path, view distance, quality profile, and 1280×720 output. Report average and p50/p95/p99 frame time, main-thread and worker CPU time, GPU time, peak process memory, queued jobs, streaming stalls, and chunk load latency. Compare like-for-like builds and keep baseline raw data with the report. A fixed two-chunk plus pyramid scene now exists, but no renderer performance result is claimed yet; visible rendering and timing still need measurement on desktop GPUs.
+Use release builds; record OS, compiler, GPU/driver, CPU, memory, display resolution, power mode, and engine commit. Warm the scene for two minutes, then collect five one-minute runs with a fixed seed, camera path, view distance, quality profile, and 1280×720 output. Report average and p50/p95/p99 frame time, main-thread and worker CPU time, GPU time, peak process memory, queued jobs, streaming stalls, and chunk load latency. Compare like-for-like builds and keep raw per-run data with the report. The initial development-build capture in `BENCHMARK_BASELINE.md` follows the warm-up and run count, but lacks isolated CPU/GPU timing and a representative voxel workload; treat it only as an initial reference, not as a framework decision.
 
 ## Repository layout
 

@@ -35,7 +35,7 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: no renderer or voxel workload baseline measured yet; the demo chunk is a feature smoke scene only.
+- Performance: an initial desktop baseline exists for the fixed two-chunk-plus-pyramid scene; a representative material/light workload and GPU-timestamp instrumentation are still needed for renderer comparison. See [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md).
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
@@ -49,6 +49,8 @@
 - GitHub Actions run [#33](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49548558301) at commit `3c07fa6edd8242ef95ecf18cb86ec8abd9e8c936`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests (including all six chunk-neighbor directions and world-coordinate placement), ECS comparisons, and headless smoke checks passed. The publish job was skipped; no release was published.
 - GitHub Actions run [#35](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49552302554) at commit `92a6c2f5ccb7cab2f644043d7a1be4ac7b3b80fd`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed with the conventional indexed pyramid mesh. The publish job was skipped; no release was published.
 - GitHub Actions run [#37](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49555185355) at commit `fed23ee63622b12391a6cf575e11177f3cb0efbb`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed with keyboard camera navigation. The publish job was skipped; no release was published.
+- GitHub Actions run [#40](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49562526950) at commit `578e5bbc04afb52fc997b33bb4546b24b6153137`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed with a 20,000-frame profiler window. The publish job was skipped; no release was published.
+- Initial desktop Vulkan baseline captured on the reference Windows laptop: the current fixed scene selected the NVIDIA MX330, averaged 17.04 ms across five one-minute runs, and used about 150 MiB working set. Per-run timing tails varied substantially; method and diagnostics are recorded in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md). This is a small-scene development baseline, not a renderer comparison or acceptance result.
 
 ## Known limitations
 
