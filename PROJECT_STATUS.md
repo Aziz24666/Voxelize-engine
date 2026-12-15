@@ -39,7 +39,7 @@
 
 - No renderer, Vulkan device selection, GPU resource management, or graphical scene.
 - No .NET host or C# gameplay API yet.
-- No voxel storage, chunk generation, world persistence, physics, ECS, audio, or editor.
+- No voxel storage or chunk generation, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.
 - Memory tracking applies only to allocations routed through the supplied PMR resource.
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
@@ -141,6 +142,21 @@ core::Status ReadSnapshot(
 } // namespace
 
 struct EntityWorld::Impl final {
+    static std::uint64_t AllocateWorldIdentifier() noexcept {
+        static std::atomic<std::uint64_t> next_identifier{1};
+        std::uint64_t candidate = next_identifier.load(std::memory_order_relaxed);
+        while (candidate != std::numeric_limits<std::uint64_t>::max()) {
+            if (next_identifier.compare_exchange_weak(
+                    candidate,
+                    candidate + 1,
+                    std::memory_order_relaxed,
+                    std::memory_order_relaxed)) {
+                return candidate;
+            }
+        }
+        return 0;
+    }
+
     struct Slot final {
         std::optional<flecs::entity> backend_entity;
         std::uint64_t persistent_id{};
@@ -149,6 +165,7 @@ struct EntityWorld::Impl final {
         bool retired{};
     };
 
+    const std::uint64_t world_identifier{AllocateWorldIdentifier()};
     flecs::world world;
     std::vector<Slot> slots;
     std::vector<std::uint32_t> free_slots;
@@ -157,7 +174,8 @@ struct EntityWorld::Impl final {
     std::size_t entity_count{};
 
     [[nodiscard]] EntityHandle CreateWithId(std::uint64_t persistent_id) {
-        if (persistent_id == 0 || persistent_id == std::numeric_limits<std::uint64_t>::max()) {
+        if (world_identifier == 0 || persistent_id == 0 ||
+            persistent_id == std::numeric_limits<std::uint64_t>::max()) {
             return {};
         }
 
@@ -179,7 +197,7 @@ struct EntityWorld::Impl final {
         slot.alive = true;
         persistent_to_slot.emplace(persistent_id, index);
         ++entity_count;
-        return {index, slot.generation};
+        return {world_identifier, index, slot.generation};
     }
 
     void ResetEntities() {
@@ -206,7 +224,7 @@ struct EntityWorld::Impl final {
     }
 
     [[nodiscard]] Slot* GetSlot(EntityHandle entity) noexcept {
-        if (!entity.IsValid() || entity.index >= slots.size()) {
+        if (!entity.IsValid() || entity.world_identifier != world_identifier || entity.index >= slots.size()) {
             return nullptr;
         }
         Slot& slot = slots[entity.index];
@@ -214,7 +232,7 @@ struct EntityWorld::Impl final {
     }
 
     [[nodiscard]] const Slot* GetSlot(EntityHandle entity) const noexcept {
-        if (!entity.IsValid() || entity.index >= slots.size()) {
+        if (!entity.IsValid() || entity.world_identifier != world_identifier || entity.index >= slots.size()) {
             return nullptr;
         }
         const Slot& slot = slots[entity.index];
@@ -284,7 +302,7 @@ std::optional<EntityHandle> EntityWorld::FindByPersistentId(PersistentEntityId i
         return std::nullopt;
     }
     const std::uint32_t index = found->second;
-    return EntityHandle{index, impl_->slots[index].generation};
+    return EntityHandle{impl_->world_identifier, index, impl_->slots[index].generation};
 }
 
 bool EntityWorld::SetTransform(EntityHandle entity, Transform transform) {

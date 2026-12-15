@@ -150,6 +150,23 @@ TEST(EntityWorldTests, RejectsStaleHandlesAfterSlotReuse) {
     EXPECT_TRUE(world.IsAlive(second));
 }
 
+TEST(EntityWorldTests, RejectsHandlesFromAnotherWorld) {
+    voxelize::gameplay::EntityWorld first_world;
+    voxelize::gameplay::EntityWorld second_world;
+    const auto first = first_world.CreateEntity();
+    const auto second = second_world.CreateEntity();
+
+    ASSERT_TRUE(first.IsValid());
+    ASSERT_TRUE(second.IsValid());
+    EXPECT_EQ(first.index, second.index);
+    EXPECT_EQ(first.generation, second.generation);
+    EXPECT_NE(first.world_identifier, second.world_identifier);
+    EXPECT_FALSE(first_world.IsAlive(second));
+    EXPECT_FALSE(second_world.IsAlive(first));
+    EXPECT_FALSE(first_world.DestroyEntity(second));
+    EXPECT_FALSE(first_world.SetTransform(second, {1.0f, 2.0f, 3.0f}));
+}
+
 TEST(EntityWorldTests, UpdatesAndRoundTripsVersionedEngineSnapshot) {
     voxelize::gameplay::EntityWorld world;
     const auto moving = world.CreateEntity();

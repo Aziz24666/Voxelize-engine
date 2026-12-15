@@ -10,11 +10,13 @@ namespace voxelize::gameplay {
 struct EntityHandle final {
     static constexpr std::uint32_t kInvalidIndex = std::numeric_limits<std::uint32_t>::max();
 
+    // Runtime-only identity prevents handles from aliasing across live worlds.
+    std::uint64_t world_identifier{};
     std::uint32_t index{kInvalidIndex};
     std::uint32_t generation{};
 
     [[nodiscard]] constexpr bool IsValid() const noexcept {
-        return index != kInvalidIndex && generation != 0;
+        return world_identifier != 0 && index != kInvalidIndex && generation != 0;
     }
 
     friend constexpr bool operator==(EntityHandle, EntityHandle) noexcept = default;
@@ -40,7 +42,8 @@ struct Velocity final {
 
 static_assert(std::is_standard_layout_v<EntityHandle>);
 static_assert(std::is_trivially_copyable_v<EntityHandle>);
-static_assert(sizeof(EntityHandle) == 8);
-static_assert(offsetof(EntityHandle, generation) == 4);
+static_assert(sizeof(EntityHandle) == 16);
+static_assert(offsetof(EntityHandle, index) == 8);
+static_assert(offsetof(EntityHandle, generation) == 12);
 
 } // namespace voxelize::gameplay

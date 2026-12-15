@@ -64,7 +64,7 @@ Script lifecycle, exception reporting, serialization, and development reload are
 
 ## ECS and gameplay foundation
 
-`EntityWorld` currently uses Flecs behind a PImpl boundary. Public handles contain only a 32-bit slot index and 32-bit generation; persistent IDs and component values are engine-owned. Handles are scoped to one world and become invalid when a slot is destroyed or that world loads a replacement snapshot. The struct has a fixed eight-byte layout suitable for later C ABI transfer, but no C ABI or C# API exists yet.
+`EntityWorld` currently uses Flecs behind a PImpl boundary. Public handles contain a 64-bit runtime world identifier, 32-bit slot index, and 32-bit generation; this prevents a handle from one world from matching an entity in another. Persistent IDs and component values are engine-owned. Handles become invalid when a slot is destroyed or that world loads a replacement snapshot. The struct has a fixed 16-byte layout suitable for later C ABI transfer, but no C ABI or C# API exists yet.
 
 The first components are `Transform` and `Velocity`; `Update` integrates matching entities. Snapshot format version 1 is an engine-owned little-endian format containing stable IDs, component flags, and supported component values. It does not serialize Flecs internals, and it is not a generic scene/save system. Voxel data remains in chunk storage rather than ECS entities.
 

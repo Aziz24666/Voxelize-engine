@@ -29,14 +29,12 @@ constexpr float kDeltaSeconds = 1.0f / 60.0f;
 class EnTtWorld final {
 public:
     explicit EnTtWorld(std::size_t entity_count) {
-        handles_.reserve(entity_count);
         native_entities_.reserve(entity_count);
         for (std::size_t i = 0; i < entity_count; ++i) {
             const entt::entity native = registry_.create();
             const float seed = static_cast<float>(i % 17);
             registry_.emplace<Transform>(native, Transform{seed, seed * 0.5f, -seed});
             registry_.emplace<Velocity>(native, Velocity{0.25f, -0.5f, 0.75f});
-            handles_.push_back({static_cast<std::uint32_t>(i), 1});
             native_entities_.push_back(native);
         }
     }
@@ -51,8 +49,7 @@ public:
 
     [[nodiscard]] double Checksum() const {
         double checksum = 0.0;
-        for (std::size_t i = 0; i < handles_.size(); ++i) {
-            const entt::entity entity = native_entities_[handles_[i].index];
+        for (const entt::entity entity : native_entities_) {
             if (registry_.valid(entity)) {
                 const Transform& transform = registry_.get<Transform>(entity);
                 checksum += static_cast<double>(transform.x) + transform.y + transform.z;
@@ -67,7 +64,6 @@ public:
 
 private:
     entt::registry registry_;
-    std::vector<EntityHandle> handles_;
     std::vector<entt::entity> native_entities_;
 };
 
