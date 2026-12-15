@@ -316,8 +316,10 @@ std::optional<Transform> EntityWorld::GetTransform(EntityHandle entity) const {
     if (slot == nullptr) {
         return std::nullopt;
     }
-    const Transform* transform = slot->backend_entity->get<Transform>();
-    return transform == nullptr ? std::nullopt : std::optional<Transform>{*transform};
+    if (!slot->backend_entity->has<Transform>()) {
+        return std::nullopt;
+    }
+    return slot->backend_entity->get<Transform>();
 }
 
 std::optional<Velocity> EntityWorld::GetVelocity(EntityHandle entity) const {
@@ -325,8 +327,10 @@ std::optional<Velocity> EntityWorld::GetVelocity(EntityHandle entity) const {
     if (slot == nullptr) {
         return std::nullopt;
     }
-    const Velocity* velocity = slot->backend_entity->get<Velocity>();
-    return velocity == nullptr ? std::nullopt : std::optional<Velocity>{*velocity};
+    if (!slot->backend_entity->has<Velocity>()) {
+        return std::nullopt;
+    }
+    return slot->backend_entity->get<Velocity>();
 }
 
 core::Status EntityWorld::Update(float delta_seconds) {
@@ -362,11 +366,11 @@ std::vector<std::byte> EntityWorld::SaveSnapshot() const {
             continue;
         }
         SnapshotRecord record{PersistentEntityId{slot.persistent_id}, std::nullopt, std::nullopt};
-        if (const Transform* transform = slot.backend_entity->get<Transform>()) {
-            record.transform = *transform;
+        if (slot.backend_entity->has<Transform>()) {
+            record.transform = slot.backend_entity->get<Transform>();
         }
-        if (const Velocity* velocity = slot.backend_entity->get<Velocity>()) {
-            record.velocity = *velocity;
+        if (slot.backend_entity->has<Velocity>()) {
+            record.velocity = slot.backend_entity->get<Velocity>();
         }
         records.push_back(record);
     }
