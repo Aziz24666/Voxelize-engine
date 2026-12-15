@@ -75,7 +75,10 @@ Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
     return result;
 }
 
-Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept {
+Matrix4 CameraViewProjection(
+    std::uint32_t width,
+    std::uint32_t height,
+    const CameraState& camera) noexcept {
     constexpr float kNearPlane = 0.1F;
     constexpr float kFarPlane = 250.0F;
     constexpr float kFieldOfViewRadians = 1.0471975512F;
@@ -90,10 +93,14 @@ Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept
     projection[11] = -1.0F;
     projection[14] = (kNearPlane * kFarPlane) / (kNearPlane - kFarPlane);
 
-    constexpr Vector3 eye{34.0F, 18.0F, 33.0F};
-    constexpr Vector3 target{16.0F, 4.0F, 8.0F};
+    const Vector3 eye = camera.position;
+    const float cos_pitch = std::cos(camera.pitch_radians);
+    const Vector3 forward = Normalize({
+        std::sin(camera.yaw_radians) * cos_pitch,
+        std::sin(camera.pitch_radians),
+        std::cos(camera.yaw_radians) * cos_pitch,
+    });
     constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
-    const Vector3 forward = Normalize({target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]});
     const Vector3 right = Normalize(Cross(forward, world_up));
     const Vector3 up = Cross(right, forward);
 
@@ -954,7 +961,9 @@ struct VulkanRenderer::Impl final {
         return CreateSwapchain(width, height);
     }
 
-    [[nodiscard]] core::Status Render(std::span<const MeshHandle> visible_meshes) {
+    [[nodiscard]] core::Status Render(
+        std::span<const MeshHandle> visible_meshes,
+        const CameraState& camera_state) {
         if (!initialized) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer is not initialized.");
         }
@@ -1057,7 +1066,10 @@ struct VulkanRenderer::Impl final {
         vkCmdSetViewport(command_buffer, 0, 1, &viewport);
         vkCmdSetScissor(command_buffer, 0, 1, &scissor);
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
-        const Matrix4 camera = CameraViewProjection(swapchain.extent.width, swapchain.extent.height);
+        const Matrix4 camera = CameraViewProjection(
+            swapchain.extent.width,
+            swapchain.extent.height,
+            camera_state);
         vkCmdPushConstants(
             command_buffer,
             pipeline_layout,
@@ -1213,11 +1225,13 @@ core::Status VulkanRenderer::DestroyMesh(MeshHandle handle) {
     return impl_->DestroyMesh(handle);
 }
 
-core::Status VulkanRenderer::Render(std::span<const MeshHandle> visible_meshes) {
+core::Status VulkanRenderer::Render(
+    std::span<const MeshHandle> visible_meshes,
+    const CameraState& camera) {
     if (impl_ == nullptr) {
         return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
     }
-    return impl_->Render(visible_meshes);
+    return impl_->Render(visible_meshes, camera);
 }
 
 } // namespace voxelize::renderer

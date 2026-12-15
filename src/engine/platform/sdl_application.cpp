@@ -68,6 +68,21 @@ InputState SdlApplication::PumpEvents() const noexcept {
         }
     }
 
+    if (window_ != nullptr &&
+        (SDL_GetWindowFlags(window_) & SDL_WINDOW_INPUT_FOCUS) != 0) {
+        const bool* keyboard = SDL_GetKeyboardState(nullptr);
+        if (keyboard != nullptr) {
+            const auto pressed = [keyboard](SDL_Scancode key) noexcept {
+                return keyboard[key] ? 1.0F : 0.0F;
+            };
+            input.move_forward_axis = pressed(SDL_SCANCODE_W) - pressed(SDL_SCANCODE_S);
+            input.move_right_axis = pressed(SDL_SCANCODE_D) - pressed(SDL_SCANCODE_A);
+            input.move_vertical_axis = pressed(SDL_SCANCODE_E) - pressed(SDL_SCANCODE_Q);
+            input.look_horizontal_axis = pressed(SDL_SCANCODE_RIGHT) - pressed(SDL_SCANCODE_LEFT);
+            input.look_vertical_axis = pressed(SDL_SCANCODE_UP) - pressed(SDL_SCANCODE_DOWN);
+        }
+    }
+
     return input;
 }
 

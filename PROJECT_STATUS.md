@@ -24,8 +24,11 @@
 - Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.
 - Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The demo renders two adjacent chunks.
-
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
+
+## In development
+
+- Keyboard camera navigation (WASD movement, Q/E vertical movement, arrow-key look) is implemented for the mixed scene; Windows/Linux Actions verification is pending.
 
 ## Verification and release
 
@@ -51,10 +54,10 @@
 
 ## Known limitations
 
-- The demo uses two fixed adjacent chunks and a generated conventional pyramid with a fixed camera. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, additional ordinary assets, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
+- The demo uses two fixed adjacent chunks and a generated conventional pyramid. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No dynamic world/chunk manager, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
-- SDL input currently handles application quit and Escape only.
+- SDL input handles quit, Escape, and camera movement/look keys; mouse input and general action mapping are not implemented.
 - Memory tracking applies only to allocations routed through the supplied PMR resource.
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.
 - Memory reservations are opt-in policy accounting; allocations are not intercepted, and no current subsystem reserves memory yet.

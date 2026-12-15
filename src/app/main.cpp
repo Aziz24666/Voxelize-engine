@@ -11,9 +11,11 @@
 #include "renderer/vulkan_renderer.hpp"
 #include "world/voxel_chunk.hpp"
 
+#include <algorithm>
 #include <array>
 #include <charconv>
 #include <chrono>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -41,6 +43,41 @@ std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value)
 
 double ToMilliseconds(double seconds) {
     return seconds * 1000.0;
+}
+
+void UpdateCamera(
+    voxelize::renderer::CameraState& camera,
+    const voxelize::platform::InputState& input,
+    double delta_seconds) noexcept {
+    constexpr float kMoveSpeed = 8.0F;
+    constexpr float kLookSpeed = 1.8F;
+    constexpr float kMaximumFrameDelta = 0.1F;
+    constexpr float kMaximumPitch = 1.5F;
+    constexpr float kFullTurnRadians = 6.28318530718F;
+
+    const float delta = std::clamp(static_cast<float>(delta_seconds), 0.0F, kMaximumFrameDelta);
+    camera.yaw_radians = std::remainder(
+        camera.yaw_radians + input.look_horizontal_axis * kLookSpeed * delta,
+        kFullTurnRadians);
+    camera.pitch_radians = std::clamp(
+        camera.pitch_radians + input.look_vertical_axis * kLookSpeed * delta,
+        -kMaximumPitch,
+        kMaximumPitch);
+
+    float forward_axis = input.move_forward_axis;
+    float right_axis = input.move_right_axis;
+    const float horizontal_length = std::sqrt(
+        forward_axis * forward_axis + right_axis * right_axis);
+    if (horizontal_length > 1.0F) {
+        forward_axis /= horizontal_length;
+        right_axis /= horizontal_length;
+    }
+
+    const float sin_yaw = std::sin(camera.yaw_radians);
+    const float cos_yaw = std::cos(camera.yaw_radians);
+    camera.position[0] += (sin_yaw * forward_axis + cos_yaw * right_axis) * kMoveSpeed * delta;
+    camera.position[1] += input.move_vertical_axis * kMoveSpeed * delta;
+    camera.position[2] += (cos_yaw * forward_axis - sin_yaw * right_axis) * kMoveSpeed * delta;
 }
 
 void AppendDemoTriangle(
@@ -128,7 +165,8 @@ int main(int argc, char** argv) {
         } else if (argument == "--help") {
             std::cout << "Voxelize Engine " << VOXELIZE_VERSION << "\n"
                       << "Usage: voxelize_app [--headless] [--frames count] "
-                         "[--quality low|medium|high] [--diagnostics]\n";
+                         "[--quality low|medium|high] [--diagnostics]\n"
+                      << "Window controls: WASD move, Q/E vertical, arrow keys look.\n";
             return 0;
         } else {
             std::cerr << "Unknown argument: " << argument << '\n';
@@ -198,6 +236,7 @@ int main(int argc, char** argv) {
     voxelize::gameplay::EntityWorld entities;
     voxelize::core::FrameClock clock;
     voxelize::core::FrameProfiler frame_profiler;
+    voxelize::renderer::CameraState camera;
     voxelize::core::Log(
         voxelize::core::LogLevel::Info,
         headless ? "Native foundation started in headless mode."
@@ -210,13 +249,14 @@ int main(int argc, char** argv) {
         running = !input.quit_requested && !input.escape_pressed;
         const double delta_seconds = clock.TickSeconds();
         frame_profiler.RecordFrame(delta_seconds);
+        UpdateCamera(camera, input, delta_seconds);
         const auto entity_status = entities.Update(static_cast<float>(delta_seconds));
         if (!entity_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, entity_status.Message());
             return 1;
         }
         if (!headless) {
-            const auto render_status = renderer.Render(visible_meshes);
+            const auto render_status = renderer.Render(visible_meshes, camera);
             if (!render_status) {
                 voxelize::core::Log(voxelize::core::LogLevel::Critical, render_status.Message());
                 return 1;
