@@ -32,4 +32,4 @@ The first CMake configuration downloads the pinned packages and can take several
 
 ## Build and release automation
 
-GitHub Actions builds, tests, and smoke-runs on Windows and Linux. Pushing a version tag such as v0.1.0 runs the same checks, packages both platforms, and publishes a GitHub Release after both packages pass.
+GitHub Actions builds, tests, and smoke-runs on Windows and Linux. Pushing a version tag such as v0.1.0 runs the same checks, packages both platforms, and publishes a GitHub Release after both packages pass. Create and push a version tag only when a release has been explicitly requested; ordinary engine development uses `main` CI without publishing a release.

@@ -13,5 +13,6 @@ Read PROJECT_STATUS.md, ROADMAP.md, ARCHITECTURE.md, and THIRD_PARTY.md before c
 - Update PROJECT_STATUS.md and ROADMAP.md when milestone scope or implementation status changes.
 - Use the CMake/vcpkg commands in README.md. GitHub Actions is the authoritative Windows/Linux build and test path.
 - Run relevant tests for implementation changes. Never hide failed builds, tests, smoke checks, or release packaging.
-- Publish a GitHub Release for every version tag matching v*; the release workflow must build and test Windows x64 and Linux x64 assets before publishing.
+- Do not create or push a version tag or publish a GitHub Release unless the user explicitly asks for a release. Ordinary engine changes should build and test through GitHub Actions on main without a version tag.
+- Pushing a version tag matching v* automatically publishes a GitHub Release after the Windows x64 and Linux x64 builds and tests pass; only push such a tag after explicit release authorization.
 - Do not commit generated build output, vcpkg downloads, editor settings, or machine-specific files.
