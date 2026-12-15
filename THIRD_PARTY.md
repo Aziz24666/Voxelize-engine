@@ -8,7 +8,7 @@
 
 | System | Lead recommendation | Alternatives and boundary |
 |---|---|---|
-| Renderer | Prototype **Diligent Engine Core + DiligentFX** first | Compare **Google Filament** on a representative voxel scene. **bgfx** is a graphics API abstraction, not a full PBR renderer; it would still leave most renderer features to us. |
+| Renderer | **Vulkan + vk-bootstrap** for the Phase 3 presentation foundation | Evaluate **Diligent Engine + DiligentFX** and **Google Filament** on a representative voxel scene before choosing higher-level rendering systems. **bgfx** is a graphics API abstraction, not a full PBR renderer. |
 | Window/input | **SDL3** | Keep behind an engine platform interface. |
 | ECS | Prototype **Flecs** | Compare **EnTT** if simplicity/runtime footprint wins. Do not represent voxels as ECS entities. |
 | Physics | Prototype **Jolt** for the low-end CPU path | **PhysX** is a strong feature-rich alternative; GPU acceleration is optional and must not be required. |
@@ -23,18 +23,22 @@
 
 ## Current dependency adoption
 
-The Phase 1 build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
+The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds the Vulkan package and vk-bootstrap 1.4.363 (MIT); SDL3's `vulkan` feature supplies platform-specific surface support. The renderer currently uses Vulkan directly for device selection, swapchain setup, and a clear-only present pass. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
 
 The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
 
-Renderer, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
+Higher-level renderer frameworks, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. The Diligent-versus-Filament decision is gated on a representative prototype and measurements.
 
 
-## Renderer: Diligent Engine vs Filament vs bgfx
+## Renderer: Vulkan foundation and framework candidates
 
-### Diligent Engine — lead integration prototype
+### Vulkan + vk-bootstrap — current presentation foundation
 
-Diligent is a low-level graphics abstraction with a modular renderer framework. Its upstream project documents Vulkan 1.0 and OpenGL 4.1 minimum APIs, Windows/Linux support, automatic resource binding, multithreaded command/resource creation, memory/state management, validation, and DiligentFX components including PBR, shadows, SSR, SSAO, bloom, TAA, and tone mapping. Its repository declares Apache-2.0. This is the strongest starting point when the engine needs ready-made rendering components while retaining custom voxel passes and resource ownership.
+vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a renderer, materials, shaders, lighting, or a scene model. The current adapter uses it to bring up SDL's Vulkan surface and present a clear-only frame. This gives the engine an explicit Vulkan path matching the Phase 3 requirements while keeping the full renderer choice open.
+
+### Diligent Engine — higher-level framework candidate
+
+Diligent is a low-level graphics abstraction with a modular renderer framework. Its upstream project documents Vulkan 1.0 and OpenGL 4.1 minimum APIs, Windows/Linux support, automatic resource binding, multithreaded command/resource creation, memory/state management, validation, and DiligentFX components including PBR, shadows, SSR, SSAO, bloom, TAA, and tone mapping. Its repository declares Apache-2.0. It remains a candidate when the engine needs ready-made rendering components while retaining custom voxel passes and resource ownership.
 
 **Costs to validate:** it has submodules and separately licensed dependencies; builds can be broad. Configure only the required Vulkan (and a tested low-end fallback) backends and components. Test its renderer integration and frame scheduling on both the MX330 and Intel UHD. Do not enable ray tracing or mesh shaders as baseline features.
 

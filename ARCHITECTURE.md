@@ -2,7 +2,7 @@
 
 **Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has an experimental ECS/gameplay slice in development. No renderer, managed runtime, voxel world, or editor is claimed as implemented.
+**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 now has a Vulkan presentation prototype in development. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no 3D scene renderer, managed runtime, voxel world, or editor yet.
 
 ## Design constraints
 
@@ -17,12 +17,13 @@
 
 - **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
 - **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
+- **Vulkan + vk-bootstrap 1.4.363:** Phase 3 renderer foundation. SDL supplies platform surface extensions; vk-bootstrap helps create the instance, select a present-capable device, and build a swapchain. Rendering currently clears and presents the swapchain only.
 - **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
 - **Flecs 4.2.0:** experimental ECS backend behind the engine-owned `EntityWorld` API. Do not expose Flecs IDs or types to gameplay callers.
 - **EnTT 4.0.0:** test-only query comparison candidate. Select the long-term backend only after equivalent handle, persistence, query, and C ABI workloads are evaluated.
 - **GoogleTest 1.18.0:** test-only dependency.
 - **.NET 10:** planned managed gameplay runtime. Native hosting will use supported nethost/hostfxr APIs after the engine API and handle model stabilize.
-- **Diligent Engine + DiligentFX:** lead renderer prototype. Compare with Filament on the same representative scene before committing. Neither is integrated yet.
+- **Diligent Engine + DiligentFX and Google Filament:** candidate higher-level render frameworks to evaluate after the Vulkan presentation base can host a representative chunk/mesh workload. Neither is integrated yet. bgfx remains a portability abstraction candidate, not the source of built-in PBR/material systems.
 - **Flecs, Jolt, miniaudio, RmlUi, Dear ImGui, ozz-animation, BehaviorTree.CPP, FlatBuffers, KTX2, meshoptimizer, Zstandard, and Tracy:** candidates recorded in THIRD_PARTY.md; select each at its milestone rather than importing everything up front.
 
 All package versions are pinned by the vcpkg baseline in vcpkg.json. SDL's Linux window features are explicitly enabled for X11 and Wayland; optional audio features are deferred.
@@ -72,7 +73,7 @@ EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compa
 
 ## Renderer decision and interface
 
-Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. The first comparison prototype should draw one voxel chunk and one instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Compare Diligent Engine + DiligentFX with Filament on both available GPUs and record clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
+The current Vulkan adapter uses SDL3 for required instance extensions and surface creation, vk-bootstrap for instance/device/swapchain setup, and Vulkan commands for a clear-only present pass. This verifies the window-to-swapchain lifecycle; it does not yet provide meshes, shaders, a camera, lighting, or GPU memory management. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, render one voxel chunk and one instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Evaluate Diligent Engine + DiligentFX and Filament against that workload on both available GPUs, recording clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
 
 The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
 

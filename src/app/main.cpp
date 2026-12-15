@@ -7,6 +7,7 @@
 #include "jobs/job_system.hpp"
 #include "platform/hardware_detection.hpp"
 #include "platform/sdl_application.hpp"
+#include "renderer/vulkan_renderer.hpp"
 
 #include <charconv>
 #include <chrono>
@@ -102,6 +103,15 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+    voxelize::renderer::VulkanRenderer renderer;
+    if (!headless) {
+        const auto renderer_status = renderer.Initialize(application.Window());
+        if (!renderer_status) {
+            voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
+            return 1;
+        }
+    }
+
     const voxelize::core::HardwareInfo hardware = voxelize::platform::DetectHardware();
     const voxelize::core::PerformanceProfile profile =
         voxelize::core::SelectPerformanceProfile(hardware, requested_tier);
@@ -126,6 +136,13 @@ int main(int argc, char** argv) {
         if (!entity_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, entity_status.Message());
             return 1;
+        }
+        if (!headless) {
+            const auto render_status = renderer.Render();
+            if (!render_status) {
+                voxelize::core::Log(voxelize::core::LogLevel::Critical, render_status.Message());
+                return 1;
+            }
         }
 
         ++completed_frames;

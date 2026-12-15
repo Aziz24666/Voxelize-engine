@@ -16,6 +16,8 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 find_package(SDL3 CONFIG REQUIRED)
 find_package(flecs CONFIG REQUIRED)
+find_package(Vulkan REQUIRED)
+find_package(vk-bootstrap CONFIG REQUIRED)
 find_path(TASKFLOW_INCLUDE_DIR NAMES taskflow/taskflow.hpp REQUIRED)
 
 add_library(voxelize_core
@@ -44,6 +46,17 @@ target_link_libraries(voxelize_gameplay PUBLIC
     $<IF:$<TARGET_EXISTS:flecs::flecs>,flecs::flecs,flecs::flecs_static>
 )
 
+add_library(voxelize_renderer
+    src/engine/renderer/vulkan_renderer.cpp
+)
+target_include_directories(voxelize_renderer PUBLIC src/engine)
+target_link_libraries(voxelize_renderer PRIVATE
+    voxelize_core
+    SDL3::SDL3
+    Vulkan::Vulkan
+    vk-bootstrap::vk-bootstrap
+)
+
 add_library(voxelize_platform_sdl
     src/engine/platform/hardware_detection.cpp
     src/engine/platform/sdl_application.cpp
@@ -56,6 +69,7 @@ target_link_libraries(voxelize_app PRIVATE
     voxelize_core
     voxelize_jobs
     voxelize_gameplay
+    voxelize_renderer
     voxelize_platform_sdl
 )
 set_target_properties(voxelize_app PROPERTIES
@@ -73,6 +87,7 @@ endfunction()
 voxelize_enable_warnings(voxelize_core)
 voxelize_enable_warnings(voxelize_jobs)
 voxelize_enable_warnings(voxelize_gameplay)
+voxelize_enable_warnings(voxelize_renderer)
 voxelize_enable_warnings(voxelize_platform_sdl)
 voxelize_enable_warnings(voxelize_app)
 
@@ -85,6 +100,7 @@ if(VOXELIZE_BUILD_TESTS)
         voxelize_core
         voxelize_jobs
         voxelize_gameplay
+        voxelize_renderer
         EnTT::EnTT
         GTest::gtest_main
     )

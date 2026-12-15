@@ -6,9 +6,12 @@
     "gtest",
     "entt",
     "flecs",
+    "vulkan",
+    "vk-bootstrap",
     {
       "name": "sdl3",
-      "default-features": false
+      "default-features": false,
+      "features": ["vulkan"]
     },
     "taskflow"
   ],
@@ -21,6 +24,7 @@
           "name": "sdl3",
           "default-features": false,
           "features": [
+            "vulkan",
             "wayland",
             "x11"
           ]

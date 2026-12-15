@@ -2,7 +2,7 @@
 
 **Released version:** 0.2.0
 
-**Current milestone:** Phase 3 — ECS and gameplay foundation (in development)
+**Current milestone:** Phase 3 — Rendering foundation (in development)
 
 **Last updated:** 2026-12-15
 
@@ -21,6 +21,7 @@
 - Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
 - Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
 - EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
+- Initial Vulkan renderer using SDL3 surface integration and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, and presents a clear-only frame with resize handling. This is a rendering foundation, not yet 3D scene rendering.
 
 ## Verification and release
 
@@ -30,21 +31,22 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: not measured; the renderer and voxel workload do not exist yet.
+- Performance: no renderer or voxel workload baseline measured yet; the current clear-only pass has no scene content.
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
 - GitHub Actions run [#20](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49503106864) at commit `cab72cb47069e3d3c49efb9b25c20d8462d80907`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparison, and headless smoke checks passed. The release job was skipped; no release was published.
 - The 20,000-entity Flecs/EnTT comparison measured median times per 30-frame sample of 1.369/3.172 ms on the Windows runner and 0.267/1.647 ms on the Linux runner. These are CI observations, not low-end hardware results or a final backend decision.
+- The renderer implementation is awaiting the next Windows/Linux GitHub Actions build and test run. Hosted runners do not provide a visible Vulkan window, so graphical presentation has not been smoke-tested there.
 
 ## Known limitations
 
-- No renderer, Vulkan device selection, GPU resource management, or graphical scene.
+- No mesh or voxel rendering, shaders/compiler, camera, PBR materials, lighting, GPU memory allocator, or renderer diagnostics yet. The current Vulkan pass only clears and presents the swapchain.
 - No .NET host or C# gameplay API yet.
 - No voxel storage or chunk generation, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.
 - Memory tracking applies only to allocations routed through the supplied PMR resource.
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.
 - Memory reservations are opt-in policy accounting; allocations are not intercepted, and no current subsystem reserves memory yet.
-- Hardware detection covers logical CPUs and installed RAM only; available RAM, GPU capabilities, and GPU memory await later platform/renderer work.
+- Hardware detection covers logical CPUs and installed RAM only; available RAM, GPU capability reporting, and GPU memory tracking remain future work.
 - The ECS currently supports only transform and velocity components; there is no scene hierarchy, C ABI, C# API, or chunk integration.

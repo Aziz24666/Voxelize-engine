@@ -27,6 +27,7 @@ public:
         int width,
         int height);
     [[nodiscard]] InputState PumpEvents() const noexcept;
+    [[nodiscard]] SDL_Window* Window() const noexcept { return window_; }
 
 private:
     void Shutdown() noexcept;

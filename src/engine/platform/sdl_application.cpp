@@ -38,7 +38,11 @@ core::Status SdlApplication::Initialize(
 
     if (!headless) {
         const std::string owned_title(title);
-        window_ = SDL_CreateWindow(owned_title.c_str(), width, height, 0);
+        window_ = SDL_CreateWindow(
+            owned_title.c_str(),
+            width,
+            height,
+            SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
         if (window_ == nullptr) {
             const std::string error = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
             SDL_Quit();

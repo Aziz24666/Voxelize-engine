@@ -6,6 +6,7 @@
 #include "core/status.hpp"
 #include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
+#include "renderer/vulkan_renderer.hpp"
 
 #include <gtest/gtest.h>
 
@@ -244,4 +245,11 @@ TEST(EntityBackendCandidateTests, EnTTUsesTheSameEngineOwnedComponentTypes) {
     EXPECT_FLOAT_EQ(transform.x, 2.0f);
     EXPECT_FLOAT_EQ(transform.y, 2.0f);
     EXPECT_FLOAT_EQ(transform.z, 2.0f);
+}
+
+TEST(VulkanRendererTests, RejectsMissingWindowBeforeLoadingVulkan) {
+    voxelize::renderer::VulkanRenderer renderer;
+    const auto result = renderer.Initialize(nullptr);
+    EXPECT_FALSE(result);
+    EXPECT_EQ(result.Code(), voxelize::core::StatusCode::InvalidArgument);
 }
