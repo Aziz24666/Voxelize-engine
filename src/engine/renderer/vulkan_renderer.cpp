@@ -90,8 +90,8 @@ Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept
     projection[11] = -1.0F;
     projection[14] = (kNearPlane * kFarPlane) / (kNearPlane - kFarPlane);
 
-    constexpr Vector3 eye{18.0F, 18.0F, 25.0F};
-    constexpr Vector3 target{0.0F, 4.0F, 0.0F};
+    constexpr Vector3 eye{34.0F, 18.0F, 33.0F};
+    constexpr Vector3 target{16.0F, 4.0F, 8.0F};
     constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
     const Vector3 forward = Normalize({target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]});
     const Vector3 right = Normalize(Cross(forward, world_up));

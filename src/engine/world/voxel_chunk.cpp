@@ -35,6 +35,45 @@ constexpr std::array<std::array<int, 3>, 6> kNeighborOffsets{{
     {{0, -1, 0}},
 }};
 
+VoxelType NeighborBlock(
+    const VoxelChunk& chunk,
+    const VoxelChunkNeighbors& neighbors,
+    int x,
+    int y,
+    int z) noexcept {
+    if (x < 0) {
+        return neighbors.negative_x != nullptr
+            ? neighbors.negative_x->GetBlock(static_cast<int>(VoxelChunk::kSize) - 1, y, z)
+            : VoxelType::Air;
+    }
+    if (x >= static_cast<int>(VoxelChunk::kSize)) {
+        return neighbors.positive_x != nullptr
+            ? neighbors.positive_x->GetBlock(0, y, z)
+            : VoxelType::Air;
+    }
+    if (y < 0) {
+        return neighbors.negative_y != nullptr
+            ? neighbors.negative_y->GetBlock(x, static_cast<int>(VoxelChunk::kSize) - 1, z)
+            : VoxelType::Air;
+    }
+    if (y >= static_cast<int>(VoxelChunk::kSize)) {
+        return neighbors.positive_y != nullptr
+            ? neighbors.positive_y->GetBlock(x, 0, z)
+            : VoxelType::Air;
+    }
+    if (z < 0) {
+        return neighbors.negative_z != nullptr
+            ? neighbors.negative_z->GetBlock(x, y, static_cast<int>(VoxelChunk::kSize) - 1)
+            : VoxelType::Air;
+    }
+    if (z >= static_cast<int>(VoxelChunk::kSize)) {
+        return neighbors.positive_z != nullptr
+            ? neighbors.positive_z->GetBlock(x, y, 0)
+            : VoxelType::Air;
+    }
+    return chunk.GetBlock(x, y, z);
+}
+
 constexpr std::array<float, 3> ColorFor(VoxelType type, Face face) noexcept {
     if (type == VoxelType::Grass) {
         if (face == Face::Top) {
@@ -110,7 +149,9 @@ VoxelType VoxelChunk::GetBlock(int x, int y, int z) const noexcept {
     return blocks_[Index(static_cast<std::size_t>(x), static_cast<std::size_t>(y), static_cast<std::size_t>(z))];
 }
 
-geometry::MeshData VoxelChunk::BuildMesh() const {
+geometry::MeshData VoxelChunk::BuildMesh(
+    ChunkCoordinate coordinate,
+    const VoxelChunkNeighbors& neighbors) const {
     std::size_t visible_face_count = 0;
     for (int y = 0; y < static_cast<int>(kSize); ++y) {
         for (int z = 0; z < static_cast<int>(kSize); ++z) {
@@ -119,7 +160,12 @@ geometry::MeshData VoxelChunk::BuildMesh() const {
                     continue;
                 }
                 for (const auto& offset : kNeighborOffsets) {
-                    if (GetBlock(x + offset[0], y + offset[1], z + offset[2]) == VoxelType::Air) {
+                    if (NeighborBlock(
+                            *this,
+                            neighbors,
+                            x + offset[0],
+                            y + offset[1],
+                            z + offset[2]) == VoxelType::Air) {
                         ++visible_face_count;
                     }
                 }
@@ -137,15 +183,20 @@ geometry::MeshData VoxelChunk::BuildMesh() const {
                 if (type == VoxelType::Air) {
                     continue;
                 }
-                const float x0 = static_cast<float>(x) - static_cast<float>(kSize) * 0.5F;
+                const float x0 = static_cast<float>(coordinate.x) * static_cast<float>(kSize) + static_cast<float>(x);
                 const float x1 = x0 + 1.0F;
-                const float y0 = static_cast<float>(y);
+                const float y0 = static_cast<float>(coordinate.y) * static_cast<float>(kSize) + static_cast<float>(y);
                 const float y1 = y0 + 1.0F;
-                const float z0 = static_cast<float>(z) - static_cast<float>(kSize) * 0.5F;
+                const float z0 = static_cast<float>(coordinate.z) * static_cast<float>(kSize) + static_cast<float>(z);
                 const float z1 = z0 + 1.0F;
                 for (std::size_t face_index = 0; face_index < kFaces.size(); ++face_index) {
                     const auto& offset = kNeighborOffsets[face_index];
-                    if (GetBlock(x + offset[0], y + offset[1], z + offset[2]) != VoxelType::Air) {
+                    if (NeighborBlock(
+                            *this,
+                            neighbors,
+                            x + offset[0],
+                            y + offset[1],
+                            z + offset[2]) != VoxelType::Air) {
                         continue;
                     }
                     const Face face = kFaces[face_index];
@@ -157,12 +208,22 @@ geometry::MeshData VoxelChunk::BuildMesh() const {
     return mesh;
 }
 
-VoxelChunk VoxelChunk::CreateDemoTerrain() {
+VoxelChunk VoxelChunk::CreateDemoTerrain(ChunkCoordinate coordinate) {
     VoxelChunk chunk;
+    const auto chunk_x = static_cast<std::uint32_t>(coordinate.x);
+    const auto chunk_z = static_cast<std::uint32_t>(coordinate.z);
     for (int z = 0; z < static_cast<int>(kSize); ++z) {
         for (int x = 0; x < static_cast<int>(kSize); ++x) {
-            const int height = 3 + ((x * 13 + z * 7 + (x * z) % 5) % 5);
+            const std::uint32_t world_x = chunk_x * static_cast<std::uint32_t>(kSize) + static_cast<std::uint32_t>(x);
+            const std::uint32_t world_z = chunk_z * static_cast<std::uint32_t>(kSize) + static_cast<std::uint32_t>(z);
+            const int height = 3 + static_cast<int>(
+                (world_x * 13U + world_z * 7U + (world_x * world_z) % 5U) % 5U);
             for (int y = 0; y < height; ++y) {
+                const auto world_y =
+                    static_cast<std::int64_t>(coordinate.y) * static_cast<std::int64_t>(kSize) + y;
+                if (world_y < 0 || world_y >= height) {
+                    continue;
+                }
                 const VoxelType type = y == height - 1
                     ? VoxelType::Grass
                     : (y >= height - 3 ? VoxelType::Dirt : VoxelType::Stone);

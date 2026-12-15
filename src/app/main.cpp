@@ -106,7 +106,7 @@ int main(int argc, char** argv) {
     }
 
     voxelize::renderer::VulkanRenderer renderer;
-    std::array<voxelize::renderer::MeshHandle, 1> visible_meshes{};
+    std::array<voxelize::renderer::MeshHandle, 2> visible_meshes{};
     if (!headless) {
         const auto renderer_status = renderer.Initialize(application.Window());
         if (!renderer_status) {
@@ -114,12 +114,24 @@ int main(int argc, char** argv) {
             return 1;
         }
 
-        const auto terrain_chunk = voxelize::world::VoxelChunk::CreateDemoTerrain();
-        const auto terrain_mesh = terrain_chunk.BuildMesh();
-        const auto mesh_status = renderer.CreateMesh(terrain_mesh, visible_meshes[0]);
-        if (!mesh_status) {
-            voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
-            return 1;
+        using voxelize::world::ChunkCoordinate;
+        using voxelize::world::VoxelChunk;
+        const ChunkCoordinate west_position{0, 0, 0};
+        const ChunkCoordinate east_position{1, 0, 0};
+        const auto west_chunk = VoxelChunk::CreateDemoTerrain(west_position);
+        const auto east_chunk = VoxelChunk::CreateDemoTerrain(east_position);
+        const voxelize::world::VoxelChunkNeighbors west_neighbors{.positive_x = &east_chunk};
+        const voxelize::world::VoxelChunkNeighbors east_neighbors{.negative_x = &west_chunk};
+        const std::array<voxelize::geometry::MeshData, 2> terrain_meshes{
+            west_chunk.BuildMesh(west_position, west_neighbors),
+            east_chunk.BuildMesh(east_position, east_neighbors),
+        };
+        for (std::size_t index = 0; index < terrain_meshes.size(); ++index) {
+            const auto mesh_status = renderer.CreateMesh(terrain_meshes[index], visible_meshes[index]);
+            if (!mesh_status) {
+                voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
+                return 1;
+            }
         }
     }
 

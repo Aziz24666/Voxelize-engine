@@ -24,6 +24,10 @@
 - Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.
 - Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 
+## In development
+
+- Multi-chunk world placement and neighbor-aware boundary culling. The demo now builds two adjacent chunks and submits both meshes; Windows/Linux Actions verification is pending.
+
 ## Verification and release
 
 - Repository inspection: complete; the starting repository contained only THIRD_PARTY.md.
@@ -43,10 +47,11 @@
 - GitHub Actions run [#28](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49524019131) at commit `83e466c7f53974df2a388d0f6a0a30cce4092f07`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the indexed mesh and depth-buffer slice. The publish job was skipped; no release was published.
 - Hosted runners do not provide a visible Vulkan window, so visible rendering still needs desktop GPU verification.
 - GitHub Actions run [#31](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49530099274) at commit `3e2c25d922ce178d4a891fc82b91e0fdda5e31fe`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the mesh resource API and CPU voxel chunk. The publish job was skipped; no release was published.
+- Multi-chunk implementation is pending Windows/Linux GitHub Actions verification. No release was published.
 
 ## Known limitations
 
-- The demo draws one fixed chunk with a fixed camera. Greedy meshing, cross-chunk boundaries, world edits/persistence/streaming, mesh transforms, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
+- The demo draws two fixed adjacent chunks with a fixed camera. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, ordinary meshes, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No multi-chunk world, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.

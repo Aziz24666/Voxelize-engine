@@ -14,6 +14,7 @@
 
 #include <entt/entt.hpp>
 
+#include <algorithm>
 #include <atomic>
 #include <array>
 #include <cmath>
@@ -312,6 +313,85 @@ TEST(VoxelChunkTests, AdjacentBlocksHideTheirSharedFace) {
     EXPECT_EQ(mesh.vertices.size(), 40U);
     EXPECT_EQ(mesh.indices.size(), 60U);
     EXPECT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
+}
+
+TEST(VoxelChunkTests, AdjacentChunksHideSharedFacesOnEveryAxis) {
+    using voxelize::world::VoxelChunk;
+    using NeighborMember = const VoxelChunk* voxelize::world::VoxelChunkNeighbors::*;
+    struct AdjacencyCase final {
+        int x;
+        int y;
+        int z;
+        int neighbor_x;
+        int neighbor_y;
+        int neighbor_z;
+        NeighborMember neighbor_side;
+        NeighborMember reverse_side;
+    };
+    constexpr std::array<AdjacencyCase, 6> cases{{
+        {15, 8, 8, 0, 8, 8, &voxelize::world::VoxelChunkNeighbors::positive_x,
+         &voxelize::world::VoxelChunkNeighbors::negative_x},
+        {0, 8, 8, 15, 8, 8, &voxelize::world::VoxelChunkNeighbors::negative_x,
+         &voxelize::world::VoxelChunkNeighbors::positive_x},
+        {8, 15, 8, 8, 0, 8, &voxelize::world::VoxelChunkNeighbors::positive_y,
+         &voxelize::world::VoxelChunkNeighbors::negative_y},
+        {8, 0, 8, 8, 15, 8, &voxelize::world::VoxelChunkNeighbors::negative_y,
+         &voxelize::world::VoxelChunkNeighbors::positive_y},
+        {8, 8, 15, 8, 8, 0, &voxelize::world::VoxelChunkNeighbors::positive_z,
+         &voxelize::world::VoxelChunkNeighbors::negative_z},
+        {8, 8, 0, 8, 8, 15, &voxelize::world::VoxelChunkNeighbors::negative_z,
+         &voxelize::world::VoxelChunkNeighbors::positive_z},
+    }};
+
+    for (const auto& test_case : cases) {
+        VoxelChunk chunk;
+        VoxelChunk neighbor;
+        ASSERT_TRUE(chunk.SetBlock(test_case.x, test_case.y, test_case.z,
+            voxelize::world::VoxelType::Stone));
+        ASSERT_TRUE(neighbor.SetBlock(test_case.neighbor_x, test_case.neighbor_y,
+            test_case.neighbor_z, voxelize::world::VoxelType::Stone));
+
+        voxelize::world::VoxelChunkNeighbors chunk_neighbors{};
+        voxelize::world::VoxelChunkNeighbors neighbor_neighbors{};
+        chunk_neighbors.*(test_case.neighbor_side) = &neighbor;
+        neighbor_neighbors.*(test_case.reverse_side) = &chunk;
+        const auto chunk_mesh = chunk.BuildMesh({}, chunk_neighbors);
+        const auto neighbor_mesh = neighbor.BuildMesh({}, neighbor_neighbors);
+
+        EXPECT_EQ(chunk_mesh.vertices.size(), 20U);
+        EXPECT_EQ(chunk_mesh.indices.size(), 30U);
+        EXPECT_EQ(neighbor_mesh.vertices.size(), 20U);
+        EXPECT_EQ(neighbor_mesh.indices.size(), 30U);
+    }
+}
+
+TEST(VoxelChunkTests, ChunkCoordinatesPlaceMeshInWorldSpace) {
+    voxelize::world::VoxelChunk chunk;
+    ASSERT_TRUE(chunk.SetBlock(0, 0, 0, voxelize::world::VoxelType::Stone));
+
+    const auto mesh = chunk.BuildMesh({2, -1, 3});
+
+    ASSERT_EQ(mesh.vertices.size(), 24U);
+    float min_x = std::numeric_limits<float>::max();
+    float max_x = std::numeric_limits<float>::lowest();
+    float min_y = std::numeric_limits<float>::max();
+    float max_y = std::numeric_limits<float>::lowest();
+    float min_z = std::numeric_limits<float>::max();
+    float max_z = std::numeric_limits<float>::lowest();
+    for (const auto& vertex : mesh.vertices) {
+        min_x = std::min(min_x, vertex.position[0]);
+        max_x = std::max(max_x, vertex.position[0]);
+        min_y = std::min(min_y, vertex.position[1]);
+        max_y = std::max(max_y, vertex.position[1]);
+        min_z = std::min(min_z, vertex.position[2]);
+        max_z = std::max(max_z, vertex.position[2]);
+    }
+    EXPECT_FLOAT_EQ(min_x, 32.0F);
+    EXPECT_FLOAT_EQ(max_x, 33.0F);
+    EXPECT_FLOAT_EQ(min_y, -16.0F);
+    EXPECT_FLOAT_EQ(max_y, -15.0F);
+    EXPECT_FLOAT_EQ(min_z, 48.0F);
+    EXPECT_FLOAT_EQ(max_z, 49.0F);
 }
 
 TEST(VoxelChunkTests, DemoTerrainIsNonEmptyAndBoundsChecked) {
