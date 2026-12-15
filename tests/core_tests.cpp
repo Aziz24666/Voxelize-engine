@@ -315,7 +315,7 @@ TEST(VoxelChunkTests, AdjacentBlocksHideTheirSharedFace) {
 }
 
 TEST(VoxelChunkTests, DemoTerrainIsNonEmptyAndBoundsChecked) {
-    const auto chunk = voxelize::world::VoxelChunk::CreateDemoTerrain();
+    auto chunk = voxelize::world::VoxelChunk::CreateDemoTerrain();
     const auto mesh = chunk.BuildMesh();
 
     EXPECT_NE(chunk.GetBlock(0, 0, 0), voxelize::world::VoxelType::Air);
