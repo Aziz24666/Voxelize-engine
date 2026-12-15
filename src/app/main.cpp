@@ -1,24 +1,67 @@
 #include "core/frame_clock.hpp"
+#include "core/frame_profiler.hpp"
 #include "core/logger.hpp"
+#include "core/performance_profile.hpp"
+#include "core/resource_budget.hpp"
 #include "jobs/job_system.hpp"
+#include "platform/hardware_detection.hpp"
 #include "platform/sdl_application.hpp"
 
 #include <charconv>
 #include <chrono>
 #include <cstddef>
 #include <iostream>
+#include <iomanip>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
 
+namespace {
+
+std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value) {
+    using voxelize::core::PerformanceTier;
+    if (value == "low") {
+        return PerformanceTier::Low;
+    }
+    if (value == "medium") {
+        return PerformanceTier::Medium;
+    }
+    if (value == "high") {
+        return PerformanceTier::High;
+    }
+    return std::nullopt;
+}
+
+double ToMilliseconds(double seconds) {
+    return seconds * 1000.0;
+}
+
+} // namespace
+
 int main(int argc, char** argv) {
     bool headless = false;
+    bool diagnostics = false;
     std::size_t frame_limit = 0;
+    std::optional<voxelize::core::PerformanceTier> requested_tier;
 
     for (int i = 1; i < argc; ++i) {
         const std::string_view argument(argv[i]);
         if (argument == "--headless") {
             headless = true;
+        } else if (argument == "--diagnostics") {
+            diagnostics = true;
+        } else if (argument == "--quality") {
+            if (i + 1 >= argc) {
+                std::cerr << "--quality requires low, medium, or high\n";
+                return 2;
+            }
+            const std::string_view value(argv[++i]);
+            requested_tier = ParseTier(value);
+            if (!requested_tier) {
+                std::cerr << "--quality requires low, medium, or high\n";
+                return 2;
+            }
         } else if (argument == "--frames") {
             if (i + 1 >= argc) {
                 std::cerr << "--frames requires a positive integer\n";
@@ -38,7 +81,8 @@ int main(int argc, char** argv) {
             }
         } else if (argument == "--help") {
             std::cout << "Voxelize Engine " << VOXELIZE_VERSION << "\n"
-                      << "Usage: voxelize_editor [--headless] [--frames count]\n";
+                      << "Usage: voxelize_app [--headless] [--frames count] "
+                         "[--quality low|medium|high] [--diagnostics]\n";
             return 0;
         } else {
             std::cerr << "Unknown argument: " << argument << '\n';
@@ -57,8 +101,13 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    voxelize::jobs::JobSystem jobs;
+    const voxelize::core::HardwareInfo hardware = voxelize::platform::DetectHardware();
+    const voxelize::core::PerformanceProfile profile =
+        voxelize::core::SelectPerformanceProfile(hardware, requested_tier);
+    voxelize::core::ResourceBudgetManager budgets(profile.pool_budgets);
+    voxelize::jobs::JobSystem profiled_jobs(profile.worker_count);
     voxelize::core::FrameClock clock;
+    voxelize::core::FrameProfiler frame_profiler;
     voxelize::core::Log(
         voxelize::core::LogLevel::Info,
         headless ? "Native foundation started in headless mode."
@@ -70,7 +119,7 @@ int main(int argc, char** argv) {
         const voxelize::platform::InputState input = application.PumpEvents();
         running = !input.quit_requested && !input.escape_pressed;
         const double delta_seconds = clock.TickSeconds();
-        (void)delta_seconds;
+        frame_profiler.RecordFrame(delta_seconds);
 
         ++completed_frames;
         if (running) {
@@ -79,7 +128,41 @@ int main(int argc, char** argv) {
     }
 
     const std::string workers_message =
-        "Worker threads available: " + std::to_string(jobs.WorkerCount());
+        "Worker threads available: " + std::to_string(profiled_jobs.WorkerCount());
     voxelize::core::Log(voxelize::core::LogLevel::Debug, workers_message);
+
+    if (diagnostics) {
+        constexpr double kBytesPerMiB = 1024.0 * 1024.0;
+        const auto budget_snapshot = budgets.Snapshot();
+        const auto timing = frame_profiler.Snapshot();
+        std::cout << std::fixed << std::setprecision(2)
+                  << "\nVoxelize diagnostics\n"
+                  << "CPU logical cores: " << hardware.logical_cpu_cores << '\n'
+                  << "System memory: "
+                  << static_cast<double>(hardware.physical_memory_bytes) / kBytesPerMiB
+                  << " MiB\n"
+                  << "Performance profile: "
+                  << voxelize::core::PerformanceTierName(profile.active_tier)
+                  << " (detected: "
+                  << voxelize::core::PerformanceTierName(profile.detected_tier) << ")\n"
+                  << "Background workers: " << profile.worker_count << '\n'
+                  << "Engine memory budget: "
+                  << static_cast<double>(budget_snapshot.total_capacity_bytes) / kBytesPerMiB
+                  << " MiB\n";
+        for (std::size_t i = 0; i < voxelize::core::kResourcePoolCount; ++i) {
+            const auto pool = static_cast<voxelize::core::ResourcePool>(i);
+            const auto& usage = budget_snapshot.pools[i];
+            std::cout << "  " << voxelize::core::ResourcePoolName(pool) << ": "
+                      << static_cast<double>(usage.reserved_bytes) / kBytesPerMiB << " / "
+                      << static_cast<double>(usage.capacity_bytes) / kBytesPerMiB
+                      << " MiB reserved\n";
+        }
+        std::cout << "Frame timing samples: " << timing.sample_count << '\n'
+                  << "Frame time avg / p50 / p95 / p99: "
+                  << ToMilliseconds(timing.average_seconds) << " / "
+                  << ToMilliseconds(timing.p50_seconds) << " / "
+                  << ToMilliseconds(timing.p95_seconds) << " / "
+                  << ToMilliseconds(timing.p99_seconds) << " ms\n";
+    }
     return 0;
 }

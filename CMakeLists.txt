@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.21)
 cmake_policy(SET CMP0091 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
-project(VoxelizeEngine VERSION 0.1.0 LANGUAGES CXX)
+project(VoxelizeEngine VERSION 0.2.0 LANGUAGES CXX)
 
 include(CTest)
 include(GNUInstallDirs)
@@ -20,8 +20,11 @@ find_path(TASKFLOW_INCLUDE_DIR NAMES taskflow/taskflow.hpp REQUIRED)
 add_library(voxelize_core
     src/engine/core/assert.cpp
     src/engine/core/frame_clock.cpp
+    src/engine/core/frame_profiler.cpp
     src/engine/core/logger.cpp
     src/engine/core/memory_resource.cpp
+    src/engine/core/performance_profile.cpp
+    src/engine/core/resource_budget.cpp
 )
 target_include_directories(voxelize_core PUBLIC src/engine)
 target_compile_definitions(voxelize_core PUBLIC VOXELIZE_VERSION="${PROJECT_VERSION}")
@@ -31,7 +34,10 @@ target_include_directories(voxelize_jobs PUBLIC src/engine)
 target_include_directories(voxelize_jobs SYSTEM PUBLIC "${TASKFLOW_INCLUDE_DIR}")
 target_link_libraries(voxelize_jobs PUBLIC voxelize_core)
 
-add_library(voxelize_platform_sdl src/engine/platform/sdl_application.cpp)
+add_library(voxelize_platform_sdl
+    src/engine/platform/hardware_detection.cpp
+    src/engine/platform/sdl_application.cpp
+)
 target_include_directories(voxelize_platform_sdl PUBLIC src/engine)
 target_link_libraries(voxelize_platform_sdl PUBLIC voxelize_core SDL3::SDL3)
 

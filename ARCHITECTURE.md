@@ -76,6 +76,14 @@ A shared resource coordinator will reserve memory before work is scheduled, prio
 
 The shared coordinator will track CPU time, queued work, memory, GPU resources when available, and per-subsystem budgets. It may reduce quality or defer work under pressure, but must not let unrelated subsystems fight over an untracked shared budget. Taskflow supplies execution mechanics only; engine policy remains project-owned.
 
+### Phase 2 implementation
+
+The current runtime detects logical CPU count and installed system RAM through SDL3. Automatic classification selects low for at most four logical cores or 8 GiB RAM, medium for at most eight logical cores or 16 GiB RAM, and high above both thresholds; unknown RAM selects low conservatively. `--quality low|medium|high` overrides the active profile. The automatic Taskflow worker policy leaves one logical core available and caps workers at eight.
+
+The reservation coordinator partitions the profile memory budget into world (45%), assets (20%), simulation (10%), and renderer host-memory (25%) pools. Low, medium, and high budgets use 20%, 30%, and 35% of installed RAM, capped at 2, 6, and 12 GiB; unknown RAM uses a conservative 1 GiB budget. Move-only RAII reservations prevent overcommit within each pool and release capacity when their owner is destroyed. Subsystems must request a reservation before allocating for the coordinator to account for that memory. These are policy limits, not process-wide allocation interception. Available RAM and GPU VRAM are not detected yet.
+
+`FrameProfiler` keeps the most recent 1,200 frame durations and reports average plus nearest-rank p50/p95/p99. `--diagnostics` prints this timing snapshot alongside hardware and budget state. This is runtime telemetry, not a representative game benchmark; no renderer or voxel workload exists yet, so the acceptance targets below remain unmeasured.
+
 ### Provisional acceptance targets
 
 These are goals for a defined release build and reference scene, not measurements or current guarantees:

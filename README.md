@@ -4,7 +4,9 @@ A C++20 engine foundation for a low-end-first voxel sandbox game engine with pla
 
 ## Current state
 
-The executable opens an SDL3 window, handles quit/Escape input, and supports a headless smoke mode. The native foundation includes status values, logging, assertions, frame timing, an opt-in PMR memory tracker, and a Taskflow job runner. There is no renderer, voxel world, C# runtime, or editor yet.
+The executable opens an SDL3 window, handles quit/Escape input, and supports a headless smoke mode. The native foundation includes status values, logging, assertions, frame timing, an opt-in PMR memory tracker, and a Taskflow job runner. Phase 2 adds CPU/RAM detection, low/medium/high performance profiles, shared per-system memory reservations, and rolling frame-time diagnostics. There is no renderer, voxel world, C# runtime, or editor yet.
+
+Run `voxelize_app --diagnostics` to print detected CPU/RAM, the selected profile, worker count, memory pool budgets and reservations, and average/p50/p95/p99 frame times. Use `--quality low|medium|high` to override automatic profile selection. Memory reservations are an engine policy API; subsystems must reserve before allocating for their usage to be accounted for. GPU and available-RAM detection await renderer/platform integration.
 
 See PROJECT_STATUS.md for verification and known limitations, ROADMAP.md for milestones, ARCHITECTURE.md for design, and THIRD_PARTY.md / NOTICE.md for dependencies and licenses.
 

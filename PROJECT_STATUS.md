@@ -1,8 +1,8 @@
 # Project status
 
 **Released version:** 0.1.0  
-**Current milestone:** Phase 1 — Core foundation (implemented, tested, and released)  
-**Last updated:** 2026-12-14
+**Current milestone:** Phase 2 — Performance infrastructure (implementation complete; CI verification pending)
+**Last updated:** 2026-12-15
 
 ## Implemented
 
@@ -13,6 +13,10 @@
 - GoogleTest coverage for status, memory accounting, frame timing, and task execution.
 - CMake/vcpkg configuration and Windows/Linux GitHub Actions build, test, smoke, package, and tag-release workflow.
 - Phase 0 architecture, roadmap, dependency adoption, license, and release documentation.
+- SDL-based logical CPU and installed RAM detection, automatic low/medium/high profile selection, and a `--quality` override.
+- Shared per-pool memory reservation limits with move-only RAII reservations and synchronized snapshots.
+- Shared automatic worker-count policy, capped at eight workers while leaving one logical core available.
+- Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
 
 ## Verification and release
 
@@ -23,6 +27,7 @@
 - The headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
 - Performance: not measured; the renderer and voxel workload do not exist yet.
+- Phase 2 GitHub Actions verification and v0.2.0 Windows/Linux release: pending.
 
 ## Known limitations
 
@@ -32,3 +37,5 @@
 - SDL input currently handles application quit and Escape only.
 - Memory tracking applies only to allocations routed through the supplied PMR resource.
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.
+- Memory reservations are opt-in policy accounting; allocations are not intercepted, and no current subsystem reserves memory yet.
+- Hardware detection covers logical CPUs and installed RAM only; available RAM, GPU capabilities, and GPU memory await later platform/renderer work.

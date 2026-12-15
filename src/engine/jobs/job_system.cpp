@@ -1,6 +1,7 @@
 #include "jobs/job_system.hpp"
 
-#include <algorithm>
+#include "core/performance_profile.hpp"
+
 #include <thread>
 
 namespace voxelize::jobs {
@@ -22,12 +23,7 @@ std::size_t JobSystem::ResolveWorkerCount(std::size_t requested) noexcept {
         return requested;
     }
 
-    const unsigned int hardware_threads = std::thread::hardware_concurrency();
-    if (hardware_threads <= 1) {
-        return 1;
-    }
-
-    return std::min<std::size_t>(static_cast<std::size_t>(hardware_threads - 1), 8);
+    return core::SelectWorkerCount(std::thread::hardware_concurrency());
 }
 
 } // namespace voxelize::jobs
