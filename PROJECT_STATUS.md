@@ -18,7 +18,7 @@
 - SDL-based logical CPU and installed RAM detection, automatic low/medium/high profile selection, and a `--quality` override.
 - Shared per-pool memory reservation limits with move-only RAII reservations and synchronized snapshots.
 - Shared automatic worker-count policy, capped at eight workers while leaving one logical core available.
-- Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
+- Rolling 20,000-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`; capacity covers a one-minute run up to about 333 FPS.
 - Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
 - EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
 - Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.

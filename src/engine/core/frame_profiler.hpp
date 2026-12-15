@@ -15,7 +15,7 @@ struct FrameTimingSnapshot final {
 
 class FrameProfiler final {
 public:
-    static constexpr std::size_t kWindowSize = 1200;
+    static constexpr std::size_t kWindowSize = 20000;
 
     void RecordFrame(double frame_seconds) noexcept;
     [[nodiscard]] FrameTimingSnapshot Snapshot() const noexcept;

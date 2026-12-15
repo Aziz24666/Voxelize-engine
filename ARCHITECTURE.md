@@ -95,7 +95,7 @@ The current runtime detects logical CPU count and installed system RAM through S
 
 The reservation coordinator partitions the profile memory budget into world (45%), assets (20%), simulation (10%), and renderer host-memory (25%) pools. Low, medium, and high budgets use 20%, 30%, and 35% of installed RAM, capped at 2, 6, and 12 GiB; unknown RAM uses a conservative 1 GiB budget. Move-only RAII reservations prevent overcommit within each pool and release capacity when their owner is destroyed. Subsystems must request a reservation before allocating for the coordinator to account for that memory. These are policy limits, not process-wide allocation interception. Available RAM and GPU VRAM are not detected yet.
 
-`FrameProfiler` keeps the most recent 1,200 frame durations and reports average plus nearest-rank p50/p95/p99. `--diagnostics` prints this timing snapshot alongside hardware and budget state. This is runtime telemetry, not a representative game benchmark; no renderer or voxel workload exists yet, so the acceptance targets below remain unmeasured.
+`FrameProfiler` keeps the most recent 20,000 frame durations and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state. This is runtime telemetry, not a representative game benchmark; the fixed mixed renderer scene exists, but the acceptance targets below remain unmeasured until desktop runs are captured.
 
 ### Provisional acceptance targets
 
