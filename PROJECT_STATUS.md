@@ -25,10 +25,7 @@
 - Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The demo renders two adjacent chunks.
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
-
-## In development
-
-- Keyboard camera navigation (WASD movement, Q/E vertical movement, arrow-key look) is implemented for the mixed scene; Windows/Linux Actions verification is pending.
+- Keyboard camera navigation: WASD movement, Q/E vertical movement, and arrow-key look. Camera position and orientation are supplied explicitly to the renderer.
 
 ## Verification and release
 
@@ -51,6 +48,7 @@
 - GitHub Actions run [#31](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49530099274) at commit `3e2c25d922ce178d4a891fc82b91e0fdda5e31fe`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the mesh resource API and CPU voxel chunk. The publish job was skipped; no release was published.
 - GitHub Actions run [#33](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49548558301) at commit `3c07fa6edd8242ef95ecf18cb86ec8abd9e8c936`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests (including all six chunk-neighbor directions and world-coordinate placement), ECS comparisons, and headless smoke checks passed. The publish job was skipped; no release was published.
 - GitHub Actions run [#35](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49552302554) at commit `92a6c2f5ccb7cab2f644043d7a1be4ac7b3b80fd`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed with the conventional indexed pyramid mesh. The publish job was skipped; no release was published.
+- GitHub Actions run [#37](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49555185355) at commit `fed23ee63622b12391a6cf575e11177f3cb0efbb`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed with keyboard camera navigation. The publish job was skipped; no release was published.
 
 ## Known limitations
 
