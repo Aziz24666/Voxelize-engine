@@ -8,6 +8,11 @@
     "flecs",
     "vulkan",
     "vk-bootstrap",
+    "vulkan-memory-allocator",
+    {
+      "name": "glslang",
+      "features": ["tools"]
+    },
     {
       "name": "sdl3",
       "default-features": false,

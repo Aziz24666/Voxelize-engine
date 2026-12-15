@@ -18,7 +18,38 @@ find_package(SDL3 CONFIG REQUIRED)
 find_package(flecs CONFIG REQUIRED)
 find_package(Vulkan REQUIRED)
 find_package(vk-bootstrap CONFIG REQUIRED)
+find_package(VulkanMemoryAllocator CONFIG REQUIRED)
 find_path(TASKFLOW_INCLUDE_DIR NAMES taskflow/taskflow.hpp REQUIRED)
+find_program(VOXELIZE_GLSLANG_VALIDATOR
+    NAMES glslangValidator
+    HINTS "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/tools/glslang"
+    NO_DEFAULT_PATH
+    REQUIRED
+)
+
+set(VOXELIZE_SHADER_OUTPUT_DIR "${CMAKE_BINARY_DIR}/shaders")
+set(VOXELIZE_VERTEX_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/triangle.vert.spv")
+set(VOXELIZE_FRAGMENT_SHADER "${VOXELIZE_SHADER_OUTPUT_DIR}/triangle.frag.spv")
+add_custom_command(
+    OUTPUT "${VOXELIZE_VERTEX_SHADER}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${VOXELIZE_SHADER_OUTPUT_DIR}"
+    COMMAND "${VOXELIZE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.0
+        -o "${VOXELIZE_VERTEX_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/triangle.vert"
+    DEPENDS shaders/triangle.vert
+    VERBATIM
+)
+add_custom_command(
+    OUTPUT "${VOXELIZE_FRAGMENT_SHADER}"
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${VOXELIZE_SHADER_OUTPUT_DIR}"
+    COMMAND "${VOXELIZE_GLSLANG_VALIDATOR}" -V --target-env vulkan1.0
+        -o "${VOXELIZE_FRAGMENT_SHADER}" "${CMAKE_CURRENT_SOURCE_DIR}/shaders/triangle.frag"
+    DEPENDS shaders/triangle.frag
+    VERBATIM
+)
+add_custom_target(voxelize_shaders DEPENDS
+    "${VOXELIZE_VERTEX_SHADER}"
+    "${VOXELIZE_FRAGMENT_SHADER}"
+)
 
 add_library(voxelize_core
     src/engine/core/assert.cpp
@@ -55,6 +86,7 @@ target_link_libraries(voxelize_renderer PRIVATE
     SDL3::SDL3
     Vulkan::Vulkan
     vk-bootstrap::vk-bootstrap
+    GPUOpen::VulkanMemoryAllocator
 )
 
 add_library(voxelize_platform_sdl
@@ -74,6 +106,15 @@ target_link_libraries(voxelize_app PRIVATE
 )
 set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
+)
+add_dependencies(voxelize_app voxelize_shaders)
+add_custom_command(TARGET voxelize_app POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:voxelize_app>/shaders"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${VOXELIZE_VERTEX_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/triangle.vert.spv"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${VOXELIZE_FRAGMENT_SHADER}" "$<TARGET_FILE_DIR:voxelize_app>/shaders/triangle.frag.spv"
+    VERBATIM
 )
 
 function(voxelize_enable_warnings target)
@@ -123,6 +164,11 @@ if(VOXELIZE_BUILD_TESTS)
 endif()
 
 install(TARGETS voxelize_app RUNTIME DESTINATION .)
+install(FILES
+    "${VOXELIZE_VERTEX_SHADER}"
+    "${VOXELIZE_FRAGMENT_SHADER}"
+    DESTINATION shaders
+)
 install(FILES
     README.md
     ARCHITECTURE.md

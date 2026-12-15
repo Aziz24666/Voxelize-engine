@@ -21,7 +21,7 @@
 - Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
 - Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
 - EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
-- Initial Vulkan renderer using SDL3 surface integration and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, and presents a clear-only frame with resize handling. This is a rendering foundation, not yet 3D scene rendering.
+- Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, and presents a colored test triangle. VMA 3.5.0 allocates its mapped vertex buffer; glslang 16.7.0 compiles the GLSL shaders to SPIR-V during the build. A perspective view-projection matrix is pushed each frame; resize handling rebuilds the swapchain pipeline.
 
 ## Verification and release
 
@@ -31,18 +31,18 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: no renderer or voxel workload baseline measured yet; the current clear-only pass has no scene content.
+- Performance: no renderer or voxel workload baseline measured yet; the test triangle is a feature smoke scene only.
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
 - GitHub Actions run [#20](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49503106864) at commit `cab72cb47069e3d3c49efb9b25c20d8462d80907`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparison, and headless smoke checks passed. The release job was skipped; no release was published.
 - The 20,000-entity Flecs/EnTT comparison measured median times per 30-frame sample of 1.369/3.172 ms on the Windows runner and 0.267/1.647 ms on the Linux runner. These are CI observations, not low-end hardware results or a final backend decision.
 - GitHub Actions run [#23](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49512346280) at commit `a5c972819176f15f5a202eb154ccc3eeed088619`: Windows x64 and Ubuntu 22.04 x64 builds, native tests, ECS comparisons, and headless smoke checks passed. The publish job was skipped because no version tag was pushed.
-- Hosted runners do not provide a visible Vulkan window, so graphical presentation has not been smoke-tested there.
+- Hosted runners do not provide a visible Vulkan window, so the triangle draw has not been smoke-tested on a desktop GPU.
 
 ## Known limitations
 
-- No mesh or voxel rendering, shaders/compiler, camera, PBR materials, lighting, GPU memory allocator, or renderer diagnostics yet. The current Vulkan pass only clears and presents the swapchain.
+- The renderer only draws one test triangle. General mesh/voxel resources, camera controls, depth buffering, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No voxel storage or chunk generation, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.

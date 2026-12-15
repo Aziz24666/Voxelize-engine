@@ -23,7 +23,7 @@
 
 ## Current dependency adoption
 
-The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds the Vulkan package and vk-bootstrap 1.4.363 (MIT); SDL3's `vulkan` feature supplies platform-specific surface support. The renderer currently uses Vulkan directly for device selection, swapchain setup, and a clear-only present pass. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
+The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds Vulkan, vk-bootstrap 1.4.363 (MIT), Vulkan Memory Allocator 3.5.0 (MIT), and glslang 16.7.0 as a build-time GLSL-to-SPIR-V compiler. SDL3's `vulkan` feature supplies platform-specific surface support. VMA currently allocates only the test triangle's mapped vertex buffer; engine budget policy is not integrated yet. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
 
 The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
 
@@ -34,7 +34,7 @@ Higher-level renderer frameworks, physics, C# hosting, audio, UI, animation, AI,
 
 ### Vulkan + vk-bootstrap — current presentation foundation
 
-vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a renderer, materials, shaders, lighting, or a scene model. The current adapter uses it to bring up SDL's Vulkan surface and present a clear-only frame. This gives the engine an explicit Vulkan path matching the Phase 3 requirements while keeping the full renderer choice open.
+vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a renderer, materials, or a scene model. The current adapter uses it to bring up SDL's Vulkan surface and present a colored test triangle using a VMA vertex buffer and glslang-compiled shaders. This gives the engine an explicit Vulkan path matching the Phase 3 requirements while keeping the full renderer choice open.
 
 ### Diligent Engine — higher-level framework candidate
 

@@ -6,9 +6,14 @@
 #include <SDL3/SDL_vulkan.h>
 #include <VkBootstrap.h>
 #include <vulkan/vulkan.h>
+#define VMA_IMPLEMENTATION
+#include <vk_mem_alloc.h>
 
 #include <array>
+#include <cmath>
+#include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -19,6 +24,56 @@ namespace voxelize::renderer {
 namespace {
 
 constexpr std::uint32_t kFramesInFlight = 2;
+using Matrix4 = std::array<float, 16>;
+
+struct Vertex final {
+    float position[3];
+    float color[3];
+};
+
+constexpr std::array<Vertex, 3> kTestTriangle{{
+    {{-0.85F, -0.65F, 0.0F}, {0.98F, 0.24F, 0.16F}},
+    {{0.85F, -0.65F, 0.0F}, {0.20F, 0.88F, 0.42F}},
+    {{0.0F, 0.78F, 0.0F}, {0.22F, 0.48F, 1.0F}},
+}};
+
+Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
+    Matrix4 result{};
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t index = 0; index < 4; ++index) {
+                result[column * 4 + row] +=
+                    left[index * 4 + row] * right[column * 4 + index];
+            }
+        }
+    }
+    return result;
+}
+
+Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept {
+    constexpr float kNearPlane = 0.1F;
+    constexpr float kFarPlane = 100.0F;
+    constexpr float kCameraDistance = 2.5F;
+    constexpr float kFieldOfViewRadians = 1.0471975512F;
+
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    const float focal_length = 1.0F / std::tan(kFieldOfViewRadians * 0.5F);
+
+    Matrix4 projection{};
+    projection[0] = focal_length / aspect;
+    projection[5] = -focal_length;
+    projection[10] = kFarPlane / (kNearPlane - kFarPlane);
+    projection[11] = -1.0F;
+    projection[14] = (kNearPlane * kFarPlane) / (kNearPlane - kFarPlane);
+
+    Matrix4 view{};
+    view[0] = 1.0F;
+    view[5] = 1.0F;
+    view[10] = 1.0F;
+    view[14] = -kCameraDistance;
+    view[15] = 1.0F;
+    return Multiply(projection, view);
+}
 
 core::Status BootstrapFailure(std::string_view operation, const std::error_code& error) {
     std::string message(operation);
@@ -43,9 +98,14 @@ struct VulkanRenderer::Impl final {
     vkb::PhysicalDevice physical_device;
     vkb::Device device;
     vkb::Swapchain swapchain;
+    VmaAllocator allocator{VK_NULL_HANDLE};
+    VkBuffer vertex_buffer{VK_NULL_HANDLE};
+    VmaAllocation vertex_allocation{VK_NULL_HANDLE};
     VkQueue graphics_queue{VK_NULL_HANDLE};
     VkQueue present_queue{VK_NULL_HANDLE};
     VkRenderPass render_pass{VK_NULL_HANDLE};
+    VkPipelineLayout pipeline_layout{VK_NULL_HANDLE};
+    VkPipeline graphics_pipeline{VK_NULL_HANDLE};
     std::vector<VkImageView> image_views;
     std::vector<VkFramebuffer> framebuffers;
     VkCommandPool command_pool{VK_NULL_HANDLE};
@@ -112,6 +172,19 @@ struct VulkanRenderer::Impl final {
         }
         present_queue = present_result.value();
 
+        const core::Status allocator_status = CreateAllocator();
+        if (!allocator_status) {
+            return allocator_status;
+        }
+        const core::Status mesh_status = CreateTestMesh();
+        if (!mesh_status) {
+            return mesh_status;
+        }
+        const core::Status layout_status = CreatePipelineLayout();
+        if (!layout_status) {
+            return layout_status;
+        }
+
         int width = 0;
         int height = 0;
         if (!SDL_GetWindowSizeInPixels(window, &width, &height) || width <= 0 || height <= 0) {
@@ -166,6 +239,235 @@ struct VulkanRenderer::Impl final {
 
         initialized = true;
         core::Log(core::LogLevel::Info, "Vulkan device selected: " + physical_device.name);
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateAllocator() {
+        VmaAllocatorCreateInfo allocator_info{};
+        allocator_info.instance = instance.instance;
+        allocator_info.physicalDevice = physical_device.physical_device;
+        allocator_info.device = device.device;
+        allocator_info.vulkanApiVersion = VK_API_VERSION_1_0;
+        const VkResult result = vmaCreateAllocator(&allocator_info, &allocator);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vmaCreateAllocator", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateTestMesh() {
+        VkBufferCreateInfo buffer_info{};
+        buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+        buffer_info.size = sizeof(kTestTriangle);
+        buffer_info.usage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT;
+        buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+
+        VmaAllocationCreateInfo allocation_info{};
+        allocation_info.usage = VMA_MEMORY_USAGE_AUTO;
+        allocation_info.flags =
+            VMA_ALLOCATION_CREATE_HOST_ACCESS_SEQUENTIAL_WRITE_BIT |
+            VMA_ALLOCATION_CREATE_MAPPED_BIT;
+        VmaAllocationInfo allocation_result{};
+        const VkResult result = vmaCreateBuffer(
+            allocator,
+            &buffer_info,
+            &allocation_info,
+            &vertex_buffer,
+            &vertex_allocation,
+            &allocation_result);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vmaCreateBuffer(test mesh)", result);
+        }
+        if (allocation_result.pMappedData == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                "VMA did not map the test mesh vertex buffer.");
+        }
+        std::memcpy(allocation_result.pMappedData, kTestTriangle.data(), sizeof(kTestTriangle));
+        const VkResult flush_result = vmaFlushAllocation(
+            allocator,
+            vertex_allocation,
+            0,
+            VK_WHOLE_SIZE);
+        if (flush_result != VK_SUCCESS) {
+            return VulkanFailure("vmaFlushAllocation(test mesh)", flush_result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreatePipelineLayout() {
+        VkPushConstantRange camera_range{};
+        camera_range.stageFlags = VK_SHADER_STAGE_VERTEX_BIT;
+        camera_range.offset = 0;
+        camera_range.size = static_cast<std::uint32_t>(sizeof(Matrix4));
+
+        VkPipelineLayoutCreateInfo layout_info{};
+        layout_info.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        layout_info.pushConstantRangeCount = 1;
+        layout_info.pPushConstantRanges = &camera_range;
+        const VkResult result = vkCreatePipelineLayout(
+            device.device,
+            &layout_info,
+            nullptr,
+            &pipeline_layout);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreatePipelineLayout", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateShaderModule(std::string_view filename, VkShaderModule& module) {
+        const char* base_path = SDL_GetBasePath();
+        if (base_path == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                std::string("SDL_GetBasePath failed: ") + SDL_GetError());
+        }
+        std::string path(base_path);
+        path += "shaders/";
+        path.append(filename);
+
+        std::size_t file_size = 0;
+        void* file_data = SDL_LoadFile(path.c_str(), &file_size);
+        if (file_data == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                std::string("Could not load shader ") + path + ": " + SDL_GetError());
+        }
+        if (file_size == 0 || file_size % sizeof(std::uint32_t) != 0) {
+            SDL_free(file_data);
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                std::string("Shader has an invalid SPIR-V size: ") + path);
+        }
+
+        std::vector<std::uint32_t> shader_code(file_size / sizeof(std::uint32_t));
+        std::memcpy(shader_code.data(), file_data, file_size);
+        SDL_free(file_data);
+
+        VkShaderModuleCreateInfo shader_info{};
+        shader_info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
+        shader_info.codeSize = file_size;
+        shader_info.pCode = shader_code.data();
+        const VkResult result = vkCreateShaderModule(device.device, &shader_info, nullptr, &module);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateShaderModule", result);
+        }
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateGraphicsPipeline() {
+        VkShaderModule vertex_shader{VK_NULL_HANDLE};
+        VkShaderModule fragment_shader{VK_NULL_HANDLE};
+        core::Status status = CreateShaderModule("triangle.vert.spv", vertex_shader);
+        if (!status) {
+            return status;
+        }
+        status = CreateShaderModule("triangle.frag.spv", fragment_shader);
+        if (!status) {
+            vkDestroyShaderModule(device.device, vertex_shader, nullptr);
+            return status;
+        }
+
+        std::array<VkPipelineShaderStageCreateInfo, 2> shader_stages{};
+        shader_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shader_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+        shader_stages[0].module = vertex_shader;
+        shader_stages[0].pName = "main";
+        shader_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+        shader_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+        shader_stages[1].module = fragment_shader;
+        shader_stages[1].pName = "main";
+
+        VkVertexInputBindingDescription vertex_binding{};
+        vertex_binding.binding = 0;
+        vertex_binding.stride = static_cast<std::uint32_t>(sizeof(Vertex));
+        vertex_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+        std::array<VkVertexInputAttributeDescription, 2> vertex_attributes{};
+        vertex_attributes[0].location = 0;
+        vertex_attributes[0].binding = 0;
+        vertex_attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+        vertex_attributes[0].offset = static_cast<std::uint32_t>(offsetof(Vertex, position));
+        vertex_attributes[1].location = 1;
+        vertex_attributes[1].binding = 0;
+        vertex_attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+        vertex_attributes[1].offset = static_cast<std::uint32_t>(offsetof(Vertex, color));
+
+        VkPipelineVertexInputStateCreateInfo vertex_input{};
+        vertex_input.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+        vertex_input.vertexBindingDescriptionCount = 1;
+        vertex_input.pVertexBindingDescriptions = &vertex_binding;
+        vertex_input.vertexAttributeDescriptionCount =
+            static_cast<std::uint32_t>(vertex_attributes.size());
+        vertex_input.pVertexAttributeDescriptions = vertex_attributes.data();
+
+        VkPipelineInputAssemblyStateCreateInfo input_assembly{};
+        input_assembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+        input_assembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+        VkPipelineViewportStateCreateInfo viewport_state{};
+        viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+        viewport_state.viewportCount = 1;
+        viewport_state.scissorCount = 1;
+
+        VkPipelineRasterizationStateCreateInfo rasterization{};
+        rasterization.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+        rasterization.polygonMode = VK_POLYGON_MODE_FILL;
+        rasterization.cullMode = VK_CULL_MODE_NONE;
+        rasterization.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+        rasterization.lineWidth = 1.0F;
+
+        VkPipelineMultisampleStateCreateInfo multisampling{};
+        multisampling.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+        multisampling.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+
+        VkPipelineColorBlendAttachmentState blend_attachment{};
+        blend_attachment.colorWriteMask =
+            VK_COLOR_COMPONENT_R_BIT |
+            VK_COLOR_COMPONENT_G_BIT |
+            VK_COLOR_COMPONENT_B_BIT |
+            VK_COLOR_COMPONENT_A_BIT;
+        VkPipelineColorBlendStateCreateInfo color_blending{};
+        color_blending.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+        color_blending.attachmentCount = 1;
+        color_blending.pAttachments = &blend_attachment;
+
+        const std::array<VkDynamicState, 2> dynamic_states{
+            VK_DYNAMIC_STATE_VIEWPORT,
+            VK_DYNAMIC_STATE_SCISSOR,
+        };
+        VkPipelineDynamicStateCreateInfo dynamic_state{};
+        dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+        dynamic_state.dynamicStateCount = static_cast<std::uint32_t>(dynamic_states.size());
+        dynamic_state.pDynamicStates = dynamic_states.data();
+
+        VkGraphicsPipelineCreateInfo pipeline_info{};
+        pipeline_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+        pipeline_info.stageCount = static_cast<std::uint32_t>(shader_stages.size());
+        pipeline_info.pStages = shader_stages.data();
+        pipeline_info.pVertexInputState = &vertex_input;
+        pipeline_info.pInputAssemblyState = &input_assembly;
+        pipeline_info.pViewportState = &viewport_state;
+        pipeline_info.pRasterizationState = &rasterization;
+        pipeline_info.pMultisampleState = &multisampling;
+        pipeline_info.pColorBlendState = &color_blending;
+        pipeline_info.pDynamicState = &dynamic_state;
+        pipeline_info.layout = pipeline_layout;
+        pipeline_info.renderPass = render_pass;
+        pipeline_info.subpass = 0;
+        const VkResult result = vkCreateGraphicsPipelines(
+            device.device,
+            VK_NULL_HANDLE,
+            1,
+            &pipeline_info,
+            nullptr,
+            &graphics_pipeline);
+
+        vkDestroyShaderModule(device.device, fragment_shader, nullptr);
+        vkDestroyShaderModule(device.device, vertex_shader, nullptr);
+        if (result != VK_SUCCESS) {
+            return VulkanFailure("vkCreateGraphicsPipelines", result);
+        }
         return core::Status::Ok();
     }
 
@@ -238,6 +540,11 @@ struct VulkanRenderer::Impl final {
             return VulkanFailure("vkCreateRenderPass", result);
         }
 
+        const core::Status pipeline_status = CreateGraphicsPipeline();
+        if (!pipeline_status) {
+            return pipeline_status;
+        }
+
         framebuffers.reserve(image_views.size());
         for (const VkImageView image_view : image_views) {
             VkFramebufferCreateInfo framebuffer_info{};
@@ -265,6 +572,10 @@ struct VulkanRenderer::Impl final {
             vkDestroyFramebuffer(device.device, framebuffer, nullptr);
         }
         framebuffers.clear();
+        if (graphics_pipeline != VK_NULL_HANDLE) {
+            vkDestroyPipeline(device.device, graphics_pipeline, nullptr);
+            graphics_pipeline = VK_NULL_HANDLE;
+        }
         if (render_pass != VK_NULL_HANDLE) {
             vkDestroyRenderPass(device.device, render_pass, nullptr);
             render_pass = VK_NULL_HANDLE;
@@ -389,6 +700,28 @@ struct VulkanRenderer::Impl final {
         render_begin.clearValueCount = 1;
         render_begin.pClearValues = &clear_value;
         vkCmdBeginRenderPass(command_buffer, &render_begin, VK_SUBPASS_CONTENTS_INLINE);
+
+        VkViewport viewport{};
+        viewport.width = static_cast<float>(swapchain.extent.width);
+        viewport.height = static_cast<float>(swapchain.extent.height);
+        viewport.minDepth = 0.0F;
+        viewport.maxDepth = 1.0F;
+        VkRect2D scissor{};
+        scissor.extent = swapchain.extent;
+        vkCmdSetViewport(command_buffer, 0, 1, &viewport);
+        vkCmdSetScissor(command_buffer, 0, 1, &scissor);
+        vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
+        constexpr VkDeviceSize vertex_offset = 0;
+        vkCmdBindVertexBuffers(command_buffer, 0, 1, &vertex_buffer, &vertex_offset);
+        const Matrix4 camera = CameraViewProjection(swapchain.extent.width, swapchain.extent.height);
+        vkCmdPushConstants(
+            command_buffer,
+            pipeline_layout,
+            VK_SHADER_STAGE_VERTEX_BIT,
+            0,
+            static_cast<std::uint32_t>(sizeof(camera)),
+            camera.data());
+        vkCmdDraw(command_buffer, static_cast<std::uint32_t>(kTestTriangle.size()), 1, 0, 0);
         vkCmdEndRenderPass(command_buffer);
 
         result = vkEndCommandBuffer(command_buffer);
@@ -442,6 +775,19 @@ struct VulkanRenderer::Impl final {
             command_buffers = {};
         }
         DestroySwapchain();
+        if (vertex_buffer != VK_NULL_HANDLE && allocator != VK_NULL_HANDLE) {
+            vmaDestroyBuffer(allocator, vertex_buffer, vertex_allocation);
+            vertex_buffer = VK_NULL_HANDLE;
+            vertex_allocation = VK_NULL_HANDLE;
+        }
+        if (pipeline_layout != VK_NULL_HANDLE && device.device != VK_NULL_HANDLE) {
+            vkDestroyPipelineLayout(device.device, pipeline_layout, nullptr);
+            pipeline_layout = VK_NULL_HANDLE;
+        }
+        if (allocator != VK_NULL_HANDLE) {
+            vmaDestroyAllocator(allocator);
+            allocator = VK_NULL_HANDLE;
+        }
         if (device.device != VK_NULL_HANDLE) {
             for (const VkSemaphore semaphore : image_available) {
                 if (semaphore != VK_NULL_HANDLE) {

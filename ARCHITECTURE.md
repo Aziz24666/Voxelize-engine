@@ -17,7 +17,9 @@
 
 - **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
 - **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
-- **Vulkan + vk-bootstrap 1.4.363:** Phase 3 renderer foundation. SDL supplies platform surface extensions; vk-bootstrap helps create the instance, select a present-capable device, and build a swapchain. Rendering currently clears and presents the swapchain only.
+- **Vulkan + vk-bootstrap 1.4.363:** Phase 3 renderer base. SDL supplies platform surface extensions; vk-bootstrap creates the instance/device/swapchain. The app now draws a test triangle through a Vulkan pipeline.
+- **Vulkan Memory Allocator 3.5.0:** used for the test mesh vertex buffer. Its allocation policies are not yet connected to engine memory budgets.
+- **glslang 16.7.0 tools:** build-time GLSL-to-SPIR-V compiler; generated shader binaries are copied beside the executable and packaged with it.
 - **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
 - **Flecs 4.2.0:** experimental ECS backend behind the engine-owned `EntityWorld` API. Do not expose Flecs IDs or types to gameplay callers.
 - **EnTT 4.0.0:** test-only query comparison candidate. Select the long-term backend only after equivalent handle, persistence, query, and C ABI workloads are evaluated.
@@ -73,7 +75,7 @@ EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compa
 
 ## Renderer decision and interface
 
-The current Vulkan adapter uses SDL3 for required instance extensions and surface creation, vk-bootstrap for instance/device/swapchain setup, and Vulkan commands for a clear-only present pass. This verifies the window-to-swapchain lifecycle; it does not yet provide meshes, shaders, a camera, lighting, or GPU memory management. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, render one voxel chunk and one instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Evaluate Diligent Engine + DiligentFX and Filament against that workload on both available GPUs, recording clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
+The current Vulkan adapter uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for a host-visible test vertex buffer, and glslang to compile a small vertex/fragment shader pair. A perspective camera matrix feeds the graphics pipeline, which draws a colored triangle. This proves a simple mesh path but does not provide general resources, depth, materials, lighting, or world integration. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, render a voxel chunk and an instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Evaluate Diligent Engine + DiligentFX and Filament against that workload on both available GPUs, recording clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
 
 The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
 
