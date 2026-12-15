@@ -46,7 +46,7 @@ Diligent is a low-level graphics abstraction with a modular renderer framework. 
 
 Filament is a complete real-time PBR renderer with a material compiler, IBL tools, shadows, SSAO/SSR/refraction, fog, HDR/post processing, dynamic resolution, and glTF support. Its source and static libraries support Windows and Linux, with Vulkan and OpenGL renderer backends, and the repository is Apache-2.0. It has explicit low/normal/high material quality settings, making it especially relevant to the quality-scalability requirement. [Upstream repository](https://github.com/google/filament) and [build instructions](https://github.com/google/filament/blob/main/BUILDING.md).
 
-**Costs to validate:** configure and verify the Vulkan backend explicitly in the upstream build; its source build expects Clang 17+ on Linux and MSVC/Python on Windows. The renderer owns an opinionated scene/material model. Prototype custom chunk meshes, voxel material batching, streaming unload, editor viewport composition, and custom render passes before adopting it. A rich feature list does not by itself prove low-end performance in this workload.
+**Costs to validate:** upstream CMake defaults `FILAMENT_SUPPORTS_VULKAN` to OFF, so enable and verify it explicitly; the source build expects Clang 17+ with libc++ on Linux and MSVC/Python on Windows. The renderer owns an opinionated scene/material model. Prototype custom chunk meshes, voxel material batching, streaming unload, editor viewport composition, and custom render passes before adopting it. A rich feature list does not by itself prove low-end performance in this workload.
 
 ### bgfx — not the feature-rich renderer choice
 
@@ -62,6 +62,14 @@ bgfx offers a cross-platform rendering API with Vulkan, Direct3D, and OpenGL-fam
 ### First prototype set
 
 Start with **Diligent Engine + DiligentFX**, **Filament**, and **OGRE-Next**. They offer three distinct trade-offs: an API abstraction with optional high-level effects, a ready PBR renderer and material toolchain, and a renderer-focused scene engine with clustered/PBS paths. Test each on the same voxel workload and compare the actual CMake integration, shader/material conversion, chunk mesh/resource lifecycle, Linux compiler constraints, CPU/GPU timings, and packaged runtime footprint. Keep Wicked Engine, O3DE Atom, The Forge, bgfx, and any stronger candidates as alternatives rather than dropping them from consideration.
+
+| Candidate | Likely advantage for this engine | Main question for the prototype |
+|---|---|---|
+| Diligent Engine + DiligentFX | Keep custom chunk rendering and pass scheduling while adding optional glTF/PBR and effects | Can the same SDL window, Vulkan surface path, and two local GPUs work cleanly on both OSes, and how much of DiligentFX is reusable outside its samples? |
+| Filament | Strong built-in PBR/material pipeline, material compiler, glTF support, and desktop SDL-based samples | Can voxel material batching and custom passes fit its scene model, and can its Clang/libc++ Linux build and package size fit the project? |
+| OGRE-Next | Built-in scene/render resource systems, PBS/HDR, clustered forward rendering, and background texture loading | Can its larger dependency set and window/resource ownership be integrated without adopting a second engine-shaped layer? |
+
+These are integration hypotheses, not a ranking or renderer selection. Filament's native samples create the renderer swapchain from a native window; OGRE documents an external-window path. Diligent's Linux Vulkan window setup needs a specific SDL/X11/XCB compatibility check. The prototype results will determine whether these are real costs for this app. [Filament native setup](https://github.com/google/filament/blob/main/README.md), [OGRE external window handle](https://github.com/OGRECave/ogre-next/blob/master/OgreMain/include/OgreRenderSystem.h), [Diligent Linux native window discussion](https://github.com/DiligentGraphics/DiligentEngine/discussions/290).
 
 ### Candidate evaluation and decision gate
 
