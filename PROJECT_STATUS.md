@@ -13,7 +13,7 @@
 - Core status/error values, logging, assertions, monotonic frame timing, and a PMR tracking resource.
 - Taskflow executor wrapper with a conservative automatic worker count.
 - GoogleTest coverage for status, memory accounting, frame timing, and task execution.
-- CMake/vcpkg configuration and Windows/Linux GitHub Actions build, test, smoke, package, and tag-release workflow.
+- CMake/vcpkg configuration and Windows/Linux GitHub Actions build, test, smoke, package, and tag-release workflow. Main-branch runs also retain app-plus-shader development artifacts for three days to support desktop rendering checks.
 - Phase 0 architecture, roadmap, dependency adoption, license, and release documentation.
 - SDL-based logical CPU and installed RAM detection, automatic low/medium/high profile selection, and a `--quality` override.
 - Shared per-pool memory reservation limits with move-only RAII reservations and synchronized snapshots.
