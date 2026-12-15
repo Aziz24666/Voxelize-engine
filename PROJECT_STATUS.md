@@ -42,7 +42,7 @@
 - GitHub Actions run [#26](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49518697498) at commit `965a326eed01b10004d263e5492b67d30cc06f13`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed. The publish job was skipped because no version tag was pushed.
 - GitHub Actions run [#28](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49524019131) at commit `83e466c7f53974df2a388d0f6a0a30cce4092f07`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the indexed mesh and depth-buffer slice. The publish job was skipped; no release was published.
 - Hosted runners do not provide a visible Vulkan window, so visible rendering still needs desktop GPU verification.
-- The mesh resource API and CPU voxel chunk slice is awaiting Windows/Linux Actions verification.
+- GitHub Actions run [#31](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49530099274) at commit `3e2c25d922ce178d4a891fc82b91e0fdda5e31fe`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the mesh resource API and CPU voxel chunk. The publish job was skipped; no release was published.
 
 ## Known limitations
 
