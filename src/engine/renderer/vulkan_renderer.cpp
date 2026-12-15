@@ -10,6 +10,7 @@
 #include <vk_mem_alloc.h>
 
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
@@ -28,47 +29,7 @@ namespace {
 constexpr std::uint32_t kFramesInFlight = 2;
 using Matrix4 = std::array<float, 16>;
 using Vector3 = std::array<float, 3>;
-
-struct Vertex final {
-    float position[3];
-    float color[3];
-};
-
-constexpr float kCubeExtent = 0.75F;
-constexpr std::array<Vertex, 24> kTestCubeVertices{{
-    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
-    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
-    {{kCubeExtent, kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
-    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {0.98F, 0.24F, 0.16F}},
-    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
-    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
-    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
-    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.36F, 0.96F}},
-    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.20F, 0.88F, 0.42F}},
-    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.20F, 0.88F, 0.42F}},
-    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {0.20F, 0.88F, 0.42F}},
-    {{kCubeExtent, kCubeExtent, kCubeExtent}, {0.20F, 0.88F, 0.42F}},
-    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {1.0F, 0.48F, 0.12F}},
-    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {1.0F, 0.48F, 0.12F}},
-    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.48F, 0.12F}},
-    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.48F, 0.12F}},
-    {{-kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.82F, 0.16F}},
-    {{kCubeExtent, kCubeExtent, kCubeExtent}, {1.0F, 0.82F, 0.16F}},
-    {{kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.82F, 0.16F}},
-    {{-kCubeExtent, kCubeExtent, -kCubeExtent}, {1.0F, 0.82F, 0.16F}},
-    {{-kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.68F, 0.30F, 0.92F}},
-    {{kCubeExtent, -kCubeExtent, -kCubeExtent}, {0.68F, 0.30F, 0.92F}},
-    {{kCubeExtent, -kCubeExtent, kCubeExtent}, {0.68F, 0.30F, 0.92F}},
-    {{-kCubeExtent, -kCubeExtent, kCubeExtent}, {0.68F, 0.30F, 0.92F}},
-}};
-constexpr std::array<std::uint32_t, 36> kTestCubeIndices{{
-    0, 1, 2, 0, 2, 3,  // front
-    4, 5, 6, 4, 6, 7,  // back
-    8, 9, 10, 8, 10, 11,
-    12, 13, 14, 12, 14, 15,
-    16, 17, 18, 16, 18, 19,
-    20, 21, 22, 20, 22, 23,
-}};
+using Vertex = geometry::MeshVertex;
 
 struct GpuMesh final {
     VkBuffer vertex_buffer{VK_NULL_HANDLE};
@@ -116,7 +77,7 @@ Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
 
 Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept {
     constexpr float kNearPlane = 0.1F;
-    constexpr float kFarPlane = 100.0F;
+    constexpr float kFarPlane = 250.0F;
     constexpr float kFieldOfViewRadians = 1.0471975512F;
 
     const float aspect = static_cast<float>(width) / static_cast<float>(height);
@@ -129,8 +90,8 @@ Matrix4 CameraViewProjection(std::uint32_t width, std::uint32_t height) noexcept
     projection[11] = -1.0F;
     projection[14] = (kNearPlane * kFarPlane) / (kNearPlane - kFarPlane);
 
-    constexpr Vector3 eye{2.4F, 1.8F, 3.4F};
-    constexpr Vector3 target{0.0F, 0.0F, 0.0F};
+    constexpr Vector3 eye{18.0F, 18.0F, 25.0F};
+    constexpr Vector3 target{0.0F, 4.0F, 0.0F};
     constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
     const Vector3 forward = Normalize({target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]});
     const Vector3 right = Normalize(Cross(forward, world_up));
@@ -167,9 +128,31 @@ core::Status VulkanFailure(std::string_view operation, VkResult result) {
     return core::Status::Error(core::StatusCode::RuntimeError, message);
 }
 
+std::uint64_t AllocateRendererIdentifier() noexcept {
+    static std::atomic<std::uint64_t> next_identifier{1};
+    std::uint64_t candidate = next_identifier.load(std::memory_order_relaxed);
+    while (candidate != std::numeric_limits<std::uint64_t>::max()) {
+        if (next_identifier.compare_exchange_weak(
+                candidate,
+                candidate + 1,
+                std::memory_order_relaxed,
+                std::memory_order_relaxed)) {
+            return candidate;
+        }
+    }
+    return 0;
+}
+
 } // namespace
 
 struct VulkanRenderer::Impl final {
+    struct MeshSlot final {
+        GpuMesh mesh;
+        std::uint32_t generation{1};
+        bool alive{};
+    };
+
+    std::uint64_t renderer_identifier{};
     SDL_Window* window{};
     vkb::Instance instance;
     VkSurfaceKHR surface{VK_NULL_HANDLE};
@@ -177,7 +160,6 @@ struct VulkanRenderer::Impl final {
     vkb::Device device;
     vkb::Swapchain swapchain;
     VmaAllocator allocator{VK_NULL_HANDLE};
-    GpuMesh test_mesh;
     VkQueue graphics_queue{VK_NULL_HANDLE};
     VkQueue present_queue{VK_NULL_HANDLE};
     VkRenderPass render_pass{VK_NULL_HANDLE};
@@ -187,6 +169,8 @@ struct VulkanRenderer::Impl final {
     std::vector<VkImageView> image_views;
     std::vector<DepthAttachment> depth_attachments;
     std::vector<VkFramebuffer> framebuffers;
+    std::vector<MeshSlot> mesh_slots;
+    std::vector<std::uint32_t> free_mesh_slots;
     VkCommandPool command_pool{VK_NULL_HANDLE};
     std::array<VkCommandBuffer, kFramesInFlight> command_buffers{};
     std::array<VkSemaphore, kFramesInFlight> image_available{};
@@ -197,6 +181,12 @@ struct VulkanRenderer::Impl final {
     bool initialized{};
 
     [[nodiscard]] core::Status Initialize(SDL_Window* target_window) {
+        renderer_identifier = AllocateRendererIdentifier();
+        if (renderer_identifier == 0) {
+            return core::Status::Error(
+                core::StatusCode::InitializationFailed,
+                "No renderer resource identifiers remain.");
+        }
         window = target_window;
 
         std::uint32_t extension_count = 0;
@@ -254,10 +244,6 @@ struct VulkanRenderer::Impl final {
         const core::Status allocator_status = CreateAllocator();
         if (!allocator_status) {
             return allocator_status;
-        }
-        const core::Status mesh_status = CreateMesh(kTestCubeVertices, kTestCubeIndices, test_mesh);
-        if (!mesh_status) {
-            return mesh_status;
         }
         const core::Status layout_status = CreatePipelineLayout();
         if (!layout_status) {
@@ -342,7 +328,7 @@ struct VulkanRenderer::Impl final {
         allocation = VK_NULL_HANDLE;
     }
 
-    void DestroyMesh(GpuMesh& mesh) noexcept {
+    void DestroyGpuMesh(GpuMesh& mesh) noexcept {
         DestroyBuffer(mesh.vertex_buffer, mesh.vertex_allocation);
         DestroyBuffer(mesh.index_buffer, mesh.index_allocation);
         mesh.index_count = 0;
@@ -394,7 +380,7 @@ struct VulkanRenderer::Impl final {
         return core::Status::Ok();
     }
 
-    [[nodiscard]] core::Status CreateMesh(
+    [[nodiscard]] core::Status CreateGpuMesh(
         std::span<const Vertex> vertices,
         std::span<const std::uint32_t> indices,
         GpuMesh& mesh) {
@@ -430,10 +416,86 @@ struct VulkanRenderer::Impl final {
             mesh.index_allocation,
             "index buffer");
         if (!status) {
-            DestroyMesh(mesh);
+            DestroyGpuMesh(mesh);
             return status;
         }
         mesh.index_count = static_cast<std::uint32_t>(indices.size());
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] MeshSlot* FindMeshSlot(MeshHandle handle) noexcept {
+        if (!handle.IsValid() || handle.renderer_identifier != renderer_identifier ||
+            handle.index >= mesh_slots.size()) {
+            return nullptr;
+        }
+        MeshSlot& slot = mesh_slots[handle.index];
+        return slot.alive && slot.generation == handle.generation ? &slot : nullptr;
+    }
+
+    [[nodiscard]] core::Status CreateMesh(
+        const geometry::MeshData& data,
+        MeshHandle& handle) {
+        handle = {};
+        if (!initialized) {
+            return core::Status::Error(
+                core::StatusCode::RuntimeError,
+                "Vulkan renderer must be initialized before creating a mesh.");
+        }
+        if (!geometry::IsValidTriangleMesh(data)) {
+            return core::Status::Error(
+                core::StatusCode::InvalidArgument,
+                "Mesh data must contain finite vertices and valid triangle-list indices.");
+        }
+
+        const bool reused_slot = !free_mesh_slots.empty();
+        std::uint32_t index = 0;
+        if (reused_slot) {
+            index = free_mesh_slots.back();
+            free_mesh_slots.pop_back();
+        } else {
+            if (mesh_slots.size() >= MeshHandle::kInvalidIndex) {
+                return core::Status::Error(
+                    core::StatusCode::RuntimeError,
+                    "The Vulkan renderer has exhausted its mesh handle slots.");
+            }
+            index = static_cast<std::uint32_t>(mesh_slots.size());
+            mesh_slots.emplace_back();
+        }
+
+        MeshSlot& slot = mesh_slots[index];
+        const core::Status status = CreateGpuMesh(data.vertices, data.indices, slot.mesh);
+        if (!status) {
+            if (reused_slot) {
+                free_mesh_slots.push_back(index);
+            } else {
+                mesh_slots.pop_back();
+            }
+            return status;
+        }
+        slot.alive = true;
+        handle = {renderer_identifier, index, slot.generation};
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status DestroyMesh(MeshHandle handle) {
+        MeshSlot* slot = FindMeshSlot(handle);
+        if (slot == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::InvalidArgument,
+                "Mesh handle is stale or belongs to a different renderer.");
+        }
+        const VkResult wait_result = vkDeviceWaitIdle(device.device);
+        if (wait_result != VK_SUCCESS) {
+            return VulkanFailure("vkDeviceWaitIdle before mesh destruction", wait_result);
+        }
+        DestroyGpuMesh(slot->mesh);
+        slot->alive = false;
+        if (slot->generation == std::numeric_limits<std::uint32_t>::max()) {
+            return core::Status::Ok();
+        } else {
+            ++slot->generation;
+            free_mesh_slots.push_back(handle.index);
+        }
         return core::Status::Ok();
     }
 
@@ -892,9 +954,16 @@ struct VulkanRenderer::Impl final {
         return CreateSwapchain(width, height);
     }
 
-    [[nodiscard]] core::Status Render() {
+    [[nodiscard]] core::Status Render(std::span<const MeshHandle> visible_meshes) {
         if (!initialized) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer is not initialized.");
+        }
+        for (const MeshHandle handle : visible_meshes) {
+            if (FindMeshSlot(handle) == nullptr) {
+                return core::Status::Error(
+                    core::StatusCode::InvalidArgument,
+                    "Render list contains a stale mesh handle or one from a different renderer.");
+            }
         }
 
         int width = 0;
@@ -988,9 +1057,6 @@ struct VulkanRenderer::Impl final {
         vkCmdSetViewport(command_buffer, 0, 1, &viewport);
         vkCmdSetScissor(command_buffer, 0, 1, &scissor);
         vkCmdBindPipeline(command_buffer, VK_PIPELINE_BIND_POINT_GRAPHICS, graphics_pipeline);
-        constexpr VkDeviceSize vertex_offset = 0;
-        vkCmdBindVertexBuffers(command_buffer, 0, 1, &test_mesh.vertex_buffer, &vertex_offset);
-        vkCmdBindIndexBuffer(command_buffer, test_mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
         const Matrix4 camera = CameraViewProjection(swapchain.extent.width, swapchain.extent.height);
         vkCmdPushConstants(
             command_buffer,
@@ -999,7 +1065,13 @@ struct VulkanRenderer::Impl final {
             0,
             static_cast<std::uint32_t>(sizeof(camera)),
             camera.data());
-        vkCmdDrawIndexed(command_buffer, test_mesh.index_count, 1, 0, 0, 0);
+        constexpr VkDeviceSize vertex_offset = 0;
+        for (const MeshHandle handle : visible_meshes) {
+            const MeshSlot* slot = FindMeshSlot(handle);
+            vkCmdBindVertexBuffers(command_buffer, 0, 1, &slot->mesh.vertex_buffer, &vertex_offset);
+            vkCmdBindIndexBuffer(command_buffer, slot->mesh.index_buffer, 0, VK_INDEX_TYPE_UINT32);
+            vkCmdDrawIndexed(command_buffer, slot->mesh.index_count, 1, 0, 0, 0);
+        }
         vkCmdEndRenderPass(command_buffer);
 
         result = vkEndCommandBuffer(command_buffer);
@@ -1053,7 +1125,14 @@ struct VulkanRenderer::Impl final {
             command_buffers = {};
         }
         DestroySwapchain();
-        DestroyMesh(test_mesh);
+        for (MeshSlot& slot : mesh_slots) {
+            if (slot.alive) {
+                DestroyGpuMesh(slot.mesh);
+                slot.alive = false;
+            }
+        }
+        mesh_slots.clear();
+        free_mesh_slots.clear();
         if (pipeline_layout != VK_NULL_HANDLE && device.device != VK_NULL_HANDLE) {
             vkDestroyPipelineLayout(device.device, pipeline_layout, nullptr);
             pipeline_layout = VK_NULL_HANDLE;
@@ -1119,11 +1198,26 @@ core::Status VulkanRenderer::Initialize(SDL_Window* window) {
     return status;
 }
 
-core::Status VulkanRenderer::Render() {
+core::Status VulkanRenderer::CreateMesh(const geometry::MeshData& mesh, MeshHandle& handle) {
+    if (impl_ == nullptr) {
+        handle = {};
+        return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
+    }
+    return impl_->CreateMesh(mesh, handle);
+}
+
+core::Status VulkanRenderer::DestroyMesh(MeshHandle handle) {
     if (impl_ == nullptr) {
         return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
     }
-    return impl_->Render();
+    return impl_->DestroyMesh(handle);
+}
+
+core::Status VulkanRenderer::Render(std::span<const MeshHandle> visible_meshes) {
+    if (impl_ == nullptr) {
+        return core::Status::Error(core::StatusCode::RuntimeError, "Vulkan renderer has no implementation.");
+    }
+    return impl_->Render(visible_meshes);
 }
 
 } // namespace voxelize::renderer

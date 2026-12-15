@@ -77,6 +77,12 @@ target_link_libraries(voxelize_gameplay PUBLIC
     $<IF:$<TARGET_EXISTS:flecs::flecs>,flecs::flecs,flecs::flecs_static>
 )
 
+add_library(voxelize_world
+    src/engine/world/voxel_chunk.cpp
+)
+target_include_directories(voxelize_world PUBLIC src/engine)
+target_link_libraries(voxelize_world PUBLIC voxelize_core)
+
 add_library(voxelize_renderer
     src/engine/renderer/vulkan_renderer.cpp
 )
@@ -101,6 +107,7 @@ target_link_libraries(voxelize_app PRIVATE
     voxelize_core
     voxelize_jobs
     voxelize_gameplay
+    voxelize_world
     voxelize_renderer
     voxelize_platform_sdl
 )
@@ -128,6 +135,7 @@ endfunction()
 voxelize_enable_warnings(voxelize_core)
 voxelize_enable_warnings(voxelize_jobs)
 voxelize_enable_warnings(voxelize_gameplay)
+voxelize_enable_warnings(voxelize_world)
 voxelize_enable_warnings(voxelize_renderer)
 voxelize_enable_warnings(voxelize_platform_sdl)
 voxelize_enable_warnings(voxelize_app)
@@ -141,6 +149,7 @@ if(VOXELIZE_BUILD_TESTS)
         voxelize_core
         voxelize_jobs
         voxelize_gameplay
+        voxelize_world
         voxelize_renderer
         EnTT::EnTT
         GTest::gtest_main

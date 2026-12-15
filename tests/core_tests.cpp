@@ -4,9 +4,11 @@
 #include "core/performance_profile.hpp"
 #include "core/resource_budget.hpp"
 #include "core/status.hpp"
+#include "geometry/mesh_data.hpp"
 #include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
 #include "renderer/vulkan_renderer.hpp"
+#include "world/voxel_chunk.hpp"
 
 #include <gtest/gtest.h>
 
@@ -252,4 +254,73 @@ TEST(VulkanRendererTests, RejectsMissingWindowBeforeLoadingVulkan) {
     const auto result = renderer.Initialize(nullptr);
     EXPECT_FALSE(result);
     EXPECT_EQ(result.Code(), voxelize::core::StatusCode::InvalidArgument);
+}
+
+TEST(VulkanRendererTests, RejectsMeshCreationBeforeInitialization) {
+    voxelize::renderer::VulkanRenderer renderer;
+    voxelize::geometry::MeshData mesh;
+    mesh.vertices = {
+        {{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}},
+        {{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
+        {{0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}},
+    };
+    mesh.indices = {0, 1, 2};
+    voxelize::renderer::MeshHandle handle;
+
+    const auto result = renderer.CreateMesh(mesh, handle);
+
+    EXPECT_FALSE(result);
+    EXPECT_EQ(result.Code(), voxelize::core::StatusCode::RuntimeError);
+    EXPECT_FALSE(handle.IsValid());
+}
+
+TEST(VoxelChunkTests, SingleBlockProducesSixVisibleFaces) {
+    voxelize::world::VoxelChunk chunk;
+    ASSERT_TRUE(chunk.SetBlock(2, 3, 4, voxelize::world::VoxelType::Stone));
+
+    const auto mesh = chunk.BuildMesh();
+
+    EXPECT_EQ(mesh.vertices.size(), 24U);
+    EXPECT_EQ(mesh.indices.size(), 36U);
+    EXPECT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
+}
+
+TEST(MeshDataTests, RejectsInvalidIndicesAndNonFiniteVertices) {
+    voxelize::geometry::MeshData mesh;
+    mesh.vertices = {
+        {{0.0F, 0.0F, 0.0F}, {1.0F, 0.0F, 0.0F}},
+        {{1.0F, 0.0F, 0.0F}, {0.0F, 1.0F, 0.0F}},
+        {{0.0F, 1.0F, 0.0F}, {0.0F, 0.0F, 1.0F}},
+    };
+    mesh.indices = {0, 1, 2};
+    ASSERT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
+
+    mesh.indices[2] = 3;
+    EXPECT_FALSE(voxelize::geometry::IsValidTriangleMesh(mesh));
+    mesh.indices[2] = 2;
+    mesh.vertices[0].position[0] = std::numeric_limits<float>::infinity();
+    EXPECT_FALSE(voxelize::geometry::IsValidTriangleMesh(mesh));
+}
+
+TEST(VoxelChunkTests, AdjacentBlocksHideTheirSharedFace) {
+    voxelize::world::VoxelChunk chunk;
+    ASSERT_TRUE(chunk.SetBlock(2, 3, 4, voxelize::world::VoxelType::Stone));
+    ASSERT_TRUE(chunk.SetBlock(3, 3, 4, voxelize::world::VoxelType::Stone));
+
+    const auto mesh = chunk.BuildMesh();
+
+    EXPECT_EQ(mesh.vertices.size(), 40U);
+    EXPECT_EQ(mesh.indices.size(), 60U);
+    EXPECT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
+}
+
+TEST(VoxelChunkTests, DemoTerrainIsNonEmptyAndBoundsChecked) {
+    const auto chunk = voxelize::world::VoxelChunk::CreateDemoTerrain();
+    const auto mesh = chunk.BuildMesh();
+
+    EXPECT_NE(chunk.GetBlock(0, 0, 0), voxelize::world::VoxelType::Air);
+    EXPECT_EQ(chunk.GetBlock(-1, 0, 0), voxelize::world::VoxelType::Air);
+    EXPECT_FALSE(chunk.SetBlock(16, 0, 0, voxelize::world::VoxelType::Stone));
+    EXPECT_FALSE(mesh.vertices.empty());
+    EXPECT_TRUE(voxelize::geometry::IsValidTriangleMesh(mesh));
 }

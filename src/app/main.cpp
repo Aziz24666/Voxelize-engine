@@ -8,7 +8,9 @@
 #include "platform/hardware_detection.hpp"
 #include "platform/sdl_application.hpp"
 #include "renderer/vulkan_renderer.hpp"
+#include "world/voxel_chunk.hpp"
 
+#include <array>
 #include <charconv>
 #include <chrono>
 #include <cstddef>
@@ -104,10 +106,19 @@ int main(int argc, char** argv) {
     }
 
     voxelize::renderer::VulkanRenderer renderer;
+    std::array<voxelize::renderer::MeshHandle, 1> visible_meshes{};
     if (!headless) {
         const auto renderer_status = renderer.Initialize(application.Window());
         if (!renderer_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
+            return 1;
+        }
+
+        const auto terrain_chunk = voxelize::world::VoxelChunk::CreateDemoTerrain();
+        const auto terrain_mesh = terrain_chunk.BuildMesh();
+        const auto mesh_status = renderer.CreateMesh(terrain_mesh, visible_meshes[0]);
+        if (!mesh_status) {
+            voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
             return 1;
         }
     }
@@ -138,7 +149,7 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (!headless) {
-            const auto render_status = renderer.Render();
+            const auto render_status = renderer.Render(visible_meshes);
             if (!render_status) {
                 voxelize::core::Log(voxelize::core::LogLevel::Critical, render_status.Message());
                 return 1;

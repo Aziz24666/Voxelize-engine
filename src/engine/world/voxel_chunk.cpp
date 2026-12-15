@@ -1,0 +1,176 @@
+#include "world/voxel_chunk.hpp"
+
+#include <array>
+#include <cstdint>
+
+namespace voxelize::world {
+namespace {
+
+enum class Face : std::size_t {
+    Front,
+    Back,
+    Right,
+    Left,
+    Top,
+    Bottom,
+};
+
+using Quad = std::array<std::array<float, 3>, 4>;
+
+constexpr std::array<Face, 6> kFaces{
+    Face::Front,
+    Face::Back,
+    Face::Right,
+    Face::Left,
+    Face::Top,
+    Face::Bottom,
+};
+
+constexpr std::array<std::array<int, 3>, 6> kNeighborOffsets{{
+    {{0, 0, 1}},
+    {{0, 0, -1}},
+    {{1, 0, 0}},
+    {{-1, 0, 0}},
+    {{0, 1, 0}},
+    {{0, -1, 0}},
+}};
+
+constexpr std::array<float, 3> ColorFor(VoxelType type, Face face) noexcept {
+    if (type == VoxelType::Grass) {
+        if (face == Face::Top) {
+            return {0.30F, 0.72F, 0.28F};
+        }
+        if (face == Face::Bottom) {
+            return {0.42F, 0.28F, 0.15F};
+        }
+        return {0.40F, 0.54F, 0.22F};
+    }
+    if (type == VoxelType::Dirt) {
+        return {0.48F, 0.31F, 0.17F};
+    }
+    return {0.52F, 0.54F, 0.58F};
+}
+
+Quad FaceVertices(Face face, float x0, float x1, float y0, float y1, float z0, float z1) noexcept {
+    switch (face) {
+    case Face::Front:
+        return Quad{{{x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}}};
+    case Face::Back:
+        return Quad{{{x1, y0, z0}, {x0, y0, z0}, {x0, y1, z0}, {x1, y1, z0}}};
+    case Face::Right:
+        return Quad{{{x1, y0, z1}, {x1, y0, z0}, {x1, y1, z0}, {x1, y1, z1}}};
+    case Face::Left:
+        return Quad{{{x0, y0, z0}, {x0, y0, z1}, {x0, y1, z1}, {x0, y1, z0}}};
+    case Face::Top:
+        return Quad{{{x0, y1, z1}, {x1, y1, z1}, {x1, y1, z0}, {x0, y1, z0}}};
+    case Face::Bottom:
+        return Quad{{{x0, y0, z0}, {x1, y0, z0}, {x1, y0, z1}, {x0, y0, z1}}};
+    }
+    return {};
+}
+
+void AppendFace(geometry::MeshData& mesh, Face face, VoxelType type, const Quad& corners) {
+    const auto base_index = static_cast<std::uint32_t>(mesh.vertices.size());
+    const auto color = ColorFor(type, face);
+    for (const auto& position : corners) {
+        geometry::MeshVertex vertex{};
+        for (std::size_t axis = 0; axis < 3; ++axis) {
+            vertex.position[axis] = position[axis];
+            vertex.color[axis] = color[axis];
+        }
+        mesh.vertices.push_back(vertex);
+    }
+    mesh.indices.insert(
+        mesh.indices.end(),
+        {base_index, base_index + 1, base_index + 2,
+         base_index, base_index + 2, base_index + 3});
+}
+
+} // namespace
+
+bool VoxelChunk::SetBlock(int x, int y, int z, VoxelType type) noexcept {
+    if (x < 0 || y < 0 || z < 0 ||
+        x >= static_cast<int>(kSize) ||
+        y >= static_cast<int>(kSize) ||
+        z >= static_cast<int>(kSize) ||
+        static_cast<std::uint8_t>(type) > static_cast<std::uint8_t>(VoxelType::Stone)) {
+        return false;
+    }
+    blocks_[Index(static_cast<std::size_t>(x), static_cast<std::size_t>(y), static_cast<std::size_t>(z))] = type;
+    return true;
+}
+
+VoxelType VoxelChunk::GetBlock(int x, int y, int z) const noexcept {
+    if (x < 0 || y < 0 || z < 0 ||
+        x >= static_cast<int>(kSize) ||
+        y >= static_cast<int>(kSize) ||
+        z >= static_cast<int>(kSize)) {
+        return VoxelType::Air;
+    }
+    return blocks_[Index(static_cast<std::size_t>(x), static_cast<std::size_t>(y), static_cast<std::size_t>(z))];
+}
+
+geometry::MeshData VoxelChunk::BuildMesh() const {
+    std::size_t visible_face_count = 0;
+    for (int y = 0; y < static_cast<int>(kSize); ++y) {
+        for (int z = 0; z < static_cast<int>(kSize); ++z) {
+            for (int x = 0; x < static_cast<int>(kSize); ++x) {
+                if (GetBlock(x, y, z) == VoxelType::Air) {
+                    continue;
+                }
+                for (const auto& offset : kNeighborOffsets) {
+                    if (GetBlock(x + offset[0], y + offset[1], z + offset[2]) == VoxelType::Air) {
+                        ++visible_face_count;
+                    }
+                }
+            }
+        }
+    }
+
+    geometry::MeshData mesh;
+    mesh.vertices.reserve(visible_face_count * 4);
+    mesh.indices.reserve(visible_face_count * 6);
+    for (int y = 0; y < static_cast<int>(kSize); ++y) {
+        for (int z = 0; z < static_cast<int>(kSize); ++z) {
+            for (int x = 0; x < static_cast<int>(kSize); ++x) {
+                const VoxelType type = GetBlock(x, y, z);
+                if (type == VoxelType::Air) {
+                    continue;
+                }
+                const float x0 = static_cast<float>(x) - static_cast<float>(kSize) * 0.5F;
+                const float x1 = x0 + 1.0F;
+                const float y0 = static_cast<float>(y);
+                const float y1 = y0 + 1.0F;
+                const float z0 = static_cast<float>(z) - static_cast<float>(kSize) * 0.5F;
+                const float z1 = z0 + 1.0F;
+                for (std::size_t face_index = 0; face_index < kFaces.size(); ++face_index) {
+                    const auto& offset = kNeighborOffsets[face_index];
+                    if (GetBlock(x + offset[0], y + offset[1], z + offset[2]) != VoxelType::Air) {
+                        continue;
+                    }
+                    const Face face = kFaces[face_index];
+                    AppendFace(mesh, face, type, FaceVertices(face, x0, x1, y0, y1, z0, z1));
+                }
+            }
+        }
+    }
+    return mesh;
+}
+
+VoxelChunk VoxelChunk::CreateDemoTerrain() {
+    VoxelChunk chunk;
+    for (int z = 0; z < static_cast<int>(kSize); ++z) {
+        for (int x = 0; x < static_cast<int>(kSize); ++x) {
+            const int height = 3 + ((x * 13 + z * 7 + (x * z) % 5) % 5);
+            for (int y = 0; y < height; ++y) {
+                const VoxelType type = y == height - 1
+                    ? VoxelType::Grass
+                    : (y >= height - 3 ? VoxelType::Dirt : VoxelType::Stone);
+                (void)chunk.SetBlock(x, y, z, type);
+            }
+        }
+    }
+    return chunk;
+}
+
+} // namespace voxelize::world

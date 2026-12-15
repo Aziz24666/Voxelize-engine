@@ -2,7 +2,7 @@
 
 **Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 now has a Vulkan presentation prototype in development. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no 3D scene renderer, managed runtime, voxel world, or editor yet.
+**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has a Vulkan renderer with generation-checked mesh resources, depth testing, and a first chunk demo in development. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no streamed voxel world, managed runtime, or editor yet.
 
 ## Design constraints
 
@@ -75,13 +75,13 @@ EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compa
 
 ## Renderer decision and interface
 
-The current Vulkan adapter uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for indexed mesh buffers and per-swapchain depth images, and glslang to compile a small vertex/fragment shader pair. A perspective camera matrix feeds the graphics pipeline, which draws a colored indexed cube with depth testing. This remains a fixed smoke scene: the engine has no public mesh resource API, optimized GPU upload path, materials, lighting, or world integration. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, render a voxel chunk and an instanced conventional mesh, change quality settings, resize, and unload/reload chunk GPU resources. Evaluate Diligent Engine + DiligentFX and Filament against that workload on both available GPUs, recording clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
+The current Vulkan adapter uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for indexed mesh buffers and per-swapchain depth images, and glslang to compile a small vertex/fragment shader pair. A generation-checked mesh resource API accepts renderer-neutral indexed geometry and explicit visible-mesh lists. The app currently creates a colored demo voxel chunk through that API. This remains a fixed smoke scene: there is no optimized GPU upload path, mesh transforms, materials, lighting, or scene integration. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, add chunk edits and neighbor-boundary handling, then render multiple chunks alongside an instanced conventional mesh. Change quality settings, resize, and unload/reload chunk GPU resources. Evaluate Diligent Engine + DiligentFX and Filament against that workload on both available GPUs, recording clean build time, package size, startup RAM, CPU/GPU frame time, and integration cost. Keep bgfx as a low-level portability option, not a ready-made PBR renderer.
 
 The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
 
 ## Voxel world and streaming
 
-World data is hierarchical: world → regions → streaming cells → chunks. Chunk voxel storage, generated mesh data, collision data, and ordinary game entities have separate lifetimes. A voxel chunk uses compact palette/index storage and versioned persistence; its exact layout will be benchmarked before it is frozen.
+World data is hierarchical: world → regions → streaming cells → chunks. Chunk voxel storage, generated mesh data, collision data, and ordinary game entities have separate lifetimes. The first `VoxelChunk` prototype stores 16³ byte-sized block types, builds exposed faces, and treats out-of-bounds neighbors as air. It is a single demo chunk without palette compression, cross-chunk boundaries, or persistence. The storage layout, greedy meshing, and versioned persistence remain open work and will be measured before they are frozen.
 
 A shared resource coordinator will reserve memory before work is scheduled, prioritize requests by player/editor relevance and movement, cancel obsolete work, and throttle uploads/saves. Generation, meshing, and I/O run in background jobs; the main thread consumes bounded completions. Distant regions may move to simplified representations. Meshes and conventional assets coexist with voxel terrain through the renderer interface.
 

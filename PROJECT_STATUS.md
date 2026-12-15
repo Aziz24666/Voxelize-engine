@@ -21,7 +21,8 @@
 - Rolling 1,200-frame timing samples with average/p50/p95/p99 diagnostics through `--diagnostics`.
 - Initial Flecs-backed entity world with fixed-layout engine-owned generation handles, persistent IDs, transform/velocity updates, and a versioned little-endian snapshot format.
 - EnTT 4.0.0 test-only prototype and a CI query comparison workload; backend performance comparison remains provisional until measured on reference low-end hardware.
-- Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, and draws a colored indexed test cube with depth testing. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles the GLSL shaders to SPIR-V during the build. A perspective view-projection matrix is pushed each frame; resize handling rebuilds the swapchain pipeline and depth targets.
+- Vulkan renderer using SDL3 and vk-bootstrap 1.4.363: selects a present-capable device, creates a swapchain, supports generation-checked indexed mesh resources and explicit visible-mesh lists, and depth-tests each draw. VMA 3.5.0 allocates mapped vertex/index buffers and per-swapchain depth images; glslang 16.7.0 compiles GLSL shaders to SPIR-V during the build. Resize rebuilds the swapchain pipeline and depth targets.
+- Initial CPU voxel chunk: fixed 16³ byte-sized block storage, deterministic demo terrain, exposed-face meshing, and renderer-neutral indexed geometry output.
 
 ## Verification and release
 
@@ -31,7 +32,7 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: no renderer or voxel workload baseline measured yet; the built-in cube is a feature smoke scene only.
+- Performance: no renderer or voxel workload baseline measured yet; the demo chunk is a feature smoke scene only.
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
 - GitHub Release v0.2.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.2.0.
@@ -41,12 +42,13 @@
 - GitHub Actions run [#26](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49518697498) at commit `965a326eed01b10004d263e5492b67d30cc06f13`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed. The publish job was skipped because no version tag was pushed.
 - GitHub Actions run [#28](https://github.com/Aziz24666/Voxelize-engine/actions/runs/49524019131) at commit `83e466c7f53974df2a388d0f6a0a30cce4092f07`: Windows x64 and Ubuntu 22.04 x64 builds, shader compilation, native tests, ECS comparisons, and headless smoke checks passed for the indexed mesh and depth-buffer slice. The publish job was skipped; no release was published.
 - Hosted runners do not provide a visible Vulkan window, so visible rendering still needs desktop GPU verification.
+- The mesh resource API and CPU voxel chunk slice is awaiting Windows/Linux Actions verification.
 
 ## Known limitations
 
-- The renderer only draws one built-in test cube. A public mesh resource API, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
+- The demo draws one fixed chunk with a fixed camera. Greedy meshing, cross-chunk boundaries, world edits/persistence/streaming, mesh transforms, optimized GPU uploads, camera controls, PBR materials, lighting, GPU budget reporting, and renderer diagnostics are not implemented. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
-- No voxel storage or chunk generation, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
+- No multi-chunk world, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input currently handles application quit and Escape only.
 - Memory tracking applies only to allocations routed through the supplied PMR resource.
 - Taskflow is an execution backend; engine resource priorities and cancellation are not implemented.
