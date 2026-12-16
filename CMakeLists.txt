@@ -128,6 +128,10 @@ endif()
 target_include_directories(voxelize_renderer PUBLIC src/engine)
 target_link_libraries(voxelize_renderer PRIVATE voxelize_core SDL3::SDL3)
 if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    target_include_directories(voxelize_renderer SYSTEM PRIVATE
+        "${diligent_engine_SOURCE_DIR}/DiligentCore"
+        "${diligent_engine_SOURCE_DIR}/DiligentFX"
+    )
     target_link_libraries(voxelize_renderer PRIVATE
         Diligent-GraphicsEngineVk-static
         DiligentFX
