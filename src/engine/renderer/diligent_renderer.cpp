@@ -218,13 +218,12 @@ void main(uint VertexId : SV_VertexID, out VSOutput Output)
 )";
 
 constexpr char kCompositePixelShader[] = R"(
-Texture2D<float4> SceneColor;
 Texture2D<float4> BloomColor;
 
 float4 main(float4 Position : SV_POSITION) : SV_TARGET
 {
     int2 pixel = int2(Position.xy);
-    float3 hdrColor = SceneColor.Load(int3(pixel, 0)).rgb + BloomColor.Load(int3(pixel, 0)).rgb;
+    float3 hdrColor = BloomColor.Load(int3(pixel, 0)).rgb;
     float3 mappedColor = hdrColor / (1.0 + hdrColor);
     return float4(pow(saturate(mappedColor), 1.0 / 2.2), 1.0);
 }
@@ -311,11 +310,26 @@ struct DiligentRenderer::Impl final {
         pipeline_info.pPS = pixel_shader;
 
         std::array<LayoutElement, 5> layout{
-            LayoutElement{0, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, position)), sizeof(Vertex)},
-            LayoutElement{1, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, color)), sizeof(Vertex)},
-            LayoutElement{2, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, normal)), sizeof(Vertex)},
-            LayoutElement{3, 0, 2, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, uv)), sizeof(Vertex)},
-            LayoutElement{4, 0, 1, VT_UINT32, False, static_cast<Uint32>(offsetof(Vertex, material_id)), sizeof(Vertex)},
+            LayoutElement{
+                0, 0, 3, VT_FLOAT32, False,
+                static_cast<Uint32>(offsetof(Vertex, position)),
+                static_cast<Uint32>(sizeof(Vertex))},
+            LayoutElement{
+                1, 0, 3, VT_FLOAT32, False,
+                static_cast<Uint32>(offsetof(Vertex, color)),
+                static_cast<Uint32>(sizeof(Vertex))},
+            LayoutElement{
+                2, 0, 3, VT_FLOAT32, False,
+                static_cast<Uint32>(offsetof(Vertex, normal)),
+                static_cast<Uint32>(sizeof(Vertex))},
+            LayoutElement{
+                3, 0, 2, VT_FLOAT32, False,
+                static_cast<Uint32>(offsetof(Vertex, uv)),
+                static_cast<Uint32>(sizeof(Vertex))},
+            LayoutElement{
+                4, 0, 1, VT_UINT32, False,
+                static_cast<Uint32>(offsetof(Vertex, material_id)),
+                static_cast<Uint32>(sizeof(Vertex))},
         };
         pipeline_info.GraphicsPipeline.InputLayout.LayoutElements = layout.data();
         pipeline_info.GraphicsPipeline.InputLayout.NumElements = static_cast<Uint32>(layout.size());
@@ -390,11 +404,7 @@ struct DiligentRenderer::Impl final {
         composite_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = False;
         composite_info.pVS = composite_vertex_shader;
         composite_info.pPS = composite_pixel_shader;
-        const std::array<ShaderResourceVariableDesc, 2> composite_variables{
-            ShaderResourceVariableDesc{
-                SHADER_TYPE_PIXEL,
-                "SceneColor",
-                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+        const std::array<ShaderResourceVariableDesc, 1> composite_variables{
             ShaderResourceVariableDesc{
                 SHADER_TYPE_PIXEL,
                 "BloomColor",
@@ -780,13 +790,11 @@ struct DiligentRenderer::Impl final {
         context->SetRenderTargets(1, &backbuffer, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetViewports(1, &viewport, width, height);
         context->SetPipelineState(composite_pipeline);
-        IShaderResourceVariable* scene_color_variable =
-            composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "SceneColor");
         IShaderResourceVariable* bloom_color_variable =
             composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "BloomColor");
-        scene_color_variable->Set(
-            scene_color->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE),
-            SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+        if (bloom_color_variable == nullptr) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent composite pipeline has no bloom texture binding.");
+        }
         bloom_color_variable->Set(
             bloom->GetBloomTextureSRV(),
             SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
