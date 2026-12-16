@@ -111,7 +111,12 @@ jobs:
       - name: Diligent window and Bloom smoke check (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: .\build\bin\Release\voxelize_app.exe --frames 3 --diagnostics
+        run: |
+          $env:PATH = "$PWD\build\vcpkg_installed\x64-windows\bin;$env:PATH"
+          if ($env:VULKAN_SDK) {
+            $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
+          }
+          .\build\bin\Release\voxelize_app.exe --frames 3 --diagnostics
 
       - name: Upload development build (Linux)
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main'

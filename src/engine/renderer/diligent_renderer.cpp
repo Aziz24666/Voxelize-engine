@@ -31,6 +31,10 @@ namespace Diligent::HLSL {
 #include <xcb/xcb.h>
 #endif
 
+#if defined(Status)
+#undef Status
+#endif
+
 #include <algorithm>
 #include <array>
 #include <atomic>
