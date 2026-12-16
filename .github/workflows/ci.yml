@@ -59,11 +59,19 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison clang flex gettext libtinfo5 libtool libvulkan-dev mesa-vulkan-drivers ninja-build pkg-config xvfb libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
 
+      - name: Install Windows Vulkan runtime and software driver
+        if: runner.os == 'Windows'
+        uses: jakoch/install-vulkan-sdk-action@v1
+        with:
+          vulkan_version: 1.3.231.1
+          install_runtime_only: true
+          install_swiftshader: true
+
       - name: Configure (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          if CC=clang CXX=clang++ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOXELIZE_RENDERER_BACKEND=diligent -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window > configure.log 2>&1; then
+          if CC=gcc CXX=g++ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOXELIZE_RENDERER_BACKEND=diligent -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window > configure.log 2>&1; then
             tail -n 40 configure.log
           else
             status=$?
@@ -112,7 +120,7 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          $env:PATH = "$PWD\build\vcpkg_installed\x64-windows\bin;$env:PATH"
+          $env:PATH = "C:\Swiftshader;$PWD\build\vcpkg_installed\x64-windows-static\bin;$env:PATH"
           if ($env:VULKAN_SDK) {
             $env:PATH = "$env:VULKAN_SDK\Bin;$env:PATH"
           }
