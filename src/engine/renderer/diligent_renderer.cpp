@@ -436,9 +436,9 @@ struct DiligentRenderer::Impl final {
         scene_color_desc.Type = RESOURCE_DIM_TEX_2D;
         scene_color_desc.Width = width;
         scene_color_desc.Height = height;
-        scene_color_desc.Format = TEX_FORMAT_R16G16B16A16_FLOAT;
+        scene_color_desc.Format = TEX_FORMAT_RGBA16_FLOAT;
         scene_color_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-        device->CreateTexture(scene_color_desc, &scene_color);
+        device->CreateTexture(scene_color_desc, nullptr, &scene_color);
         if (!scene_color) {
             return false;
         }
@@ -450,7 +450,7 @@ struct DiligentRenderer::Impl final {
         scene_depth_desc.Height = height;
         scene_depth_desc.Format = TEX_FORMAT_D32_FLOAT;
         scene_depth_desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
-        device->CreateTexture(scene_depth_desc, &scene_depth);
+        device->CreateTexture(scene_depth_desc, nullptr, &scene_depth);
         if (!scene_depth) {
             return false;
         }
@@ -462,7 +462,7 @@ struct DiligentRenderer::Impl final {
         motion_vectors_desc.Height = height;
         motion_vectors_desc.Format = TEX_FORMAT_RG16_FLOAT;
         motion_vectors_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-        device->CreateTexture(motion_vectors_desc, &motion_vectors);
+        device->CreateTexture(motion_vectors_desc, nullptr, &motion_vectors);
         return motion_vectors != nullptr;
     }
 
@@ -688,7 +688,7 @@ struct DiligentRenderer::Impl final {
         SceneConstants scene_constants;
         scene_constants.view_projection = CameraViewProjection(width, height, camera);
         void* mapped_constants = nullptr;
-        context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, &mapped_constants);
+        context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, mapped_constants);
         if (mapped_constants == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not map the scene constant buffer.");
         }
