@@ -57,7 +57,7 @@ jobs:
 
       - name: Install Linux build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison clang flex gettext libtool libvulkan-dev mesa-vulkan-drivers ninja-build pkg-config xvfb libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison clang flex gettext libtinfo5 libtool libvulkan-dev mesa-vulkan-drivers ninja-build pkg-config xvfb libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'

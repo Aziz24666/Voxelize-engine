@@ -7,7 +7,9 @@
 #include "geometry/mesh_data.hpp"
 #include "gameplay/entity_world.hpp"
 #include "jobs/job_system.hpp"
+#if !defined(VOXELIZE_USE_DILIGENT_RENDERER)
 #include "renderer/vulkan_renderer.hpp"
+#endif
 #include "world/voxel_chunk.hpp"
 
 #include <gtest/gtest.h>
@@ -274,6 +276,7 @@ TEST(VulkanRendererTests, RejectsMeshCreationBeforeInitialization) {
     EXPECT_EQ(result.Code(), voxelize::core::StatusCode::RuntimeError);
     EXPECT_FALSE(handle.IsValid());
 }
+#endif
 
 TEST(VoxelChunkTests, SingleBlockProducesSixVisibleFaces) {
     voxelize::world::VoxelChunk chunk;

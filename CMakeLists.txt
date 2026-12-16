@@ -120,20 +120,13 @@ add_library(voxelize_world
 target_include_directories(voxelize_world PUBLIC src/engine)
 target_link_libraries(voxelize_world PUBLIC voxelize_core)
 
-add_library(voxelize_renderer
-    src/engine/renderer/vulkan_renderer.cpp
-)
 if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
-    target_sources(voxelize_renderer PRIVATE src/engine/renderer/diligent_renderer.cpp)
+    add_library(voxelize_renderer src/engine/renderer/diligent_renderer.cpp)
+else()
+    add_library(voxelize_renderer src/engine/renderer/vulkan_renderer.cpp)
 endif()
 target_include_directories(voxelize_renderer PUBLIC src/engine)
-target_link_libraries(voxelize_renderer PRIVATE
-    voxelize_core
-    SDL3::SDL3
-    Vulkan::Vulkan
-    vk-bootstrap::vk-bootstrap
-    GPUOpen::VulkanMemoryAllocator
-)
+target_link_libraries(voxelize_renderer PRIVATE voxelize_core SDL3::SDL3)
 if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
     target_link_libraries(voxelize_renderer PRIVATE
         Diligent-GraphicsEngineVk-static
@@ -145,6 +138,12 @@ if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
         pkg_check_modules(X11_XCB REQUIRED IMPORTED_TARGET x11-xcb)
         target_link_libraries(voxelize_renderer PRIVATE PkgConfig::XCB PkgConfig::X11_XCB)
     endif()
+else()
+    target_link_libraries(voxelize_renderer PRIVATE
+        Vulkan::Vulkan
+        vk-bootstrap::vk-bootstrap
+        GPUOpen::VulkanMemoryAllocator
+    )
 endif()
 
 add_library(voxelize_platform_sdl
@@ -200,6 +199,9 @@ if(VOXELIZE_BUILD_TESTS)
     find_package(EnTT CONFIG REQUIRED)
 
     add_executable(voxelize_tests tests/core_tests.cpp)
+    if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+        target_compile_definitions(voxelize_tests PRIVATE VOXELIZE_USE_DILIGENT_RENDERER=1)
+    endif()
     target_link_libraries(voxelize_tests PRIVATE
         voxelize_core
         voxelize_jobs
