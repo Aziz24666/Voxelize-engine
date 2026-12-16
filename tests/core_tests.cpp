@@ -252,6 +252,7 @@ TEST(EntityBackendCandidateTests, EnTTUsesTheSameEngineOwnedComponentTypes) {
     EXPECT_FLOAT_EQ(transform.z, 2.0f);
 }
 
+#if !defined(VOXELIZE_USE_DILIGENT_RENDERER)
 TEST(VulkanRendererTests, RejectsMissingWindowBeforeLoadingVulkan) {
     voxelize::renderer::VulkanRenderer renderer;
     const auto result = renderer.Initialize(nullptr);
