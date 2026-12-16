@@ -27,7 +27,7 @@ The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4
 
 The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
 
-Higher-level renderer frameworks, physics, C# hosting, audio, UI, animation, AI, and asset-pipeline candidates remain unintegrated. The initial renderer evaluation point has been reached; the Vulkan baseline is recorded below and candidate prototypes are next.
+The experimental Diligent renderer is now being built by Windows and Linux CI alongside its DiligentFX Bloom path. Vulkan remains the default renderer. Diligent 2.5.6 is pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; its Core, FX, and Tools submodules are fetched at the gitlinks from that commit. Upstream Diligent Engine and DiligentFX are Apache-2.0; audit their transitive notices before packaging. The prototype currently renders the same voxel meshes through Vulkan, runs DiligentFX Bloom on an HDR scene buffer, and composites into the SDL swapchain. It does not yet provide the PBR material workflow, SSAO, shadows, GPU timestamps, or a matched performance capture. This is an evaluation backend, not a renderer selection.
 
 
 ## Renderer: Vulkan foundation and framework candidates
@@ -40,7 +40,9 @@ vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/d
 
 Diligent is a low-level graphics abstraction with a modular renderer framework. The upstream project supports Vulkan on Windows and Linux, and DiligentFX includes a glTF loader, PBR with image-based lighting, shadows, SSR, SSAO, bloom, TAA, and tone mapping. Both repositories declare Apache-2.0. It remains a candidate when the engine needs ready-made rendering components while retaining custom voxel passes and resource ownership. [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine) and [DiligentFX](https://github.com/DiligentGraphics/DiligentFX).
 
-**Costs to validate:** it has submodules and separately licensed dependencies; builds can be broad. Upstream warns that GCC 9+ has produced incorrect optimized code in some configurations and recommends Clang or reduced optimization, so test compiler and performance impact under the project's Linux Release build. Configure only required backends and components. Test renderer integration and frame scheduling on both GPUs. Do not enable ray tracing or mesh shaders as baseline features.
+**Prototype result:** the first backend keeps the current chunk-mesh resource API, Vulkan device/swapchain, and SDL window; DiligentFX Bloom adds an HDR intermediate target and a fullscreen composite. Linux uses SDL's X11 path (including XWayland) because the Diligent Vulkan swapchain consumes XCB. GPU timestamps are not yet exposed, so compare CPU timing and rendering behavior first, then add Diligent timing before using GPU numbers in a decision. PBR materials, SSAO, and shadows remain subsequent feature checks.
+
+**Costs to validate:** it has submodules and separately licensed dependencies; builds can be broad. Upstream warns that GCC 9+ has produced incorrect optimized code in some configurations and recommends Clang or reduced optimization, so Linux CI uses Clang for the Release candidate. Configure only required backends and components. Test renderer integration and frame scheduling on both GPUs. Do not enable ray tracing or mesh shaders as baseline features.
 
 ### Google Filament — quality and integration comparison
 
@@ -65,7 +67,7 @@ Start with **Diligent Engine + DiligentFX**, **Filament**, and **OGRE-Next**. Th
 
 | Candidate | Likely advantage for this engine | Main question for the prototype |
 |---|---|---|
-| Diligent Engine + DiligentFX | Keep custom chunk rendering and pass scheduling while adding optional glTF/PBR and effects | Can the same SDL window, Vulkan surface path, and two local GPUs work cleanly on both OSes, and how much of DiligentFX is reusable outside its samples? |
+| Diligent Engine + DiligentFX | Keep custom chunk rendering and pass scheduling while adding optional glTF/PBR and effects | Can the same SDL window, Vulkan surface path, and two local GPUs work cleanly on both OSes, and how much of DiligentFX is reusable outside its samples? The first prototype now covers the Vulkan/SDL path and Bloom; PBR, SSAO, shadowing, and performance remain to evaluate. |
 | Filament | Strong built-in PBR/material pipeline, material compiler, glTF support, and desktop SDL-based samples | Can voxel material batching and custom passes fit its scene model, and can its Clang/libc++ Linux build and package size fit the project? |
 | OGRE-Next | Built-in scene/render resource systems, PBS/HDR, clustered forward rendering, and background texture loading | Can its larger dependency set and window/resource ownership be integrated without adopting a second engine-shaped layer? |
 

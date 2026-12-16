@@ -2,7 +2,7 @@
 
 **Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has a Vulkan renderer with generation-checked mesh resources, depth testing, and a first chunk demo in development. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no streamed voxel world, managed runtime, or editor yet.
+**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has a Vulkan baseline and an experimental Diligent + DiligentFX Vulkan backend under Windows/Linux CI; renderer selection is still open. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no streamed voxel world, managed runtime, or editor yet.
 
 ## Design constraints
 
@@ -18,6 +18,7 @@
 - **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
 - **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
 - **Vulkan + vk-bootstrap 1.4.363:** current Phase 3 renderer base. SDL supplies platform surface extensions; vk-bootstrap creates the instance/device/swapchain. The app draws voxel chunks and a conventional mesh through a lit, textured Vulkan pipeline and reads GPU timestamps when supported.
+- **Diligent Engine + DiligentFX 2.5.6:** experimental candidate backend, pinned to `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`. It draws the same chunk and prop meshes through Vulkan, adds an HDR target and DiligentFX Bloom, and composites to the SDL swapchain. Linux uses SDL's X11/XCB path. PBR, SSAO, shadows, GPU timestamps, and local GPU performance captures remain to be evaluated. Vulkan remains the default until the comparison is complete.
 - **Vulkan Memory Allocator 3.5.0:** used for the test mesh vertex buffer. Its allocation policies are not yet connected to engine memory budgets.
 - **glslang 16.7.0 tools:** build-time GLSL-to-SPIR-V compiler; generated shader binaries are copied beside the executable and packaged with it.
 - **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
@@ -75,7 +76,9 @@ EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compa
 
 ## Renderer decision and interface
 
-The current Vulkan adapter uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for indexed mesh buffers, a generated material atlas and per-swapchain depth images, and glslang to compile a vertex/fragment shader pair. A generation-checked mesh resource API accepts indexed geometry with normals, UVs, material IDs, and tint, plus explicit visible-mesh lists. The app renders a deterministic 6×6 grid of voxel chunks (36 draw meshes), culls shared faces, samples a five-tile procedural material atlas, applies a directional Lambert light, and adds a conventional colored pyramid mesh. Timestamp queries provide delayed GPU command-buffer timing when supported; diagnostics report the exact chunk and triangle counts. This baseline does not implement PBR, mipmapped asset textures, shadows, chunk editing/streaming, or a production material system. The initial comparison point is reached: a fixed Release-build capture covers the same 36-chunk workload on both the NVIDIA MX330 and Intel UHD. See `BENCHMARK_BASELINE.md`. Keep a small engine renderer interface for device capabilities, resource creation/destruction, frame submission, and debug labels. Next, evaluate all suitable renderer candidates on this workload, comparing visual coverage, build/package size, startup memory, CPU/GPU time, and integration cost; expand the shortlist when research finds a stronger fit.
+The Vulkan baseline uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for indexed mesh buffers, a generated material atlas and per-swapchain depth images, and glslang to compile its vertex/fragment shaders. The renderer-neutral mesh API accepts indexed geometry with normals, UVs, material IDs, and tint. The app renders a deterministic 6×6 grid of voxel chunks (36 draw meshes), culls shared faces, samples a five-tile procedural material atlas, applies a directional Lambert light, and adds a conventional colored pyramid mesh. Timestamp queries provide delayed GPU command-buffer timing when supported. A fixed Release-build capture covers the same workload on both the NVIDIA MX330 and Intel UHD; see `BENCHMARK_BASELINE.md`.
+
+The experimental Diligent backend uses the same mesh API and Vulkan adapter/swapchain path. It renders into an HDR scene target, runs DiligentFX Bloom, and composites to the SDL swapchain. CI runs a short windowed smoke check under Xvfb on Linux and directly on Windows. Its GPU timestamp reporting is not implemented, and its runtime rendering and FX pipeline still need verification on the local GPUs. Diligent's PBR, SSAO, and shadow paths have not yet been integrated. Keep both backends behind a small renderer interface and compare visual coverage, build/package size, startup memory, CPU/GPU time, and integration cost before selecting one; keep other suitable renderer candidates in scope.
 
 The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
 
@@ -95,7 +98,7 @@ The current runtime detects logical CPU count and installed system RAM through S
 
 The reservation coordinator partitions the profile memory budget into world (45%), assets (20%), simulation (10%), and renderer host-memory (25%) pools. Low, medium, and high budgets use 20%, 30%, and 35% of installed RAM, capped at 2, 6, and 12 GiB; unknown RAM uses a conservative 1 GiB budget. Move-only RAII reservations prevent overcommit within each pool and release capacity when their owner is destroyed. Subsystems must request a reservation before allocating for the coordinator to account for that memory. These are policy limits, not process-wide allocation interception. Available RAM and GPU VRAM are not detected yet.
 
-`FrameProfiler` keeps the most recent 20,000 CPU frame intervals and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state; the renderer also reports Vulkan timestamp-query measurements when supported. The first desktop capture on the NVIDIA MX330 is recorded in `BENCHMARK_BASELINE.md`; it predates the material-atlas and lighting slice, showed unstable p95/p99 tails, and contains CPU loop intervals only.
+`FrameProfiler` keeps the most recent 20,000 CPU frame intervals and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state; Vulkan reports timestamp-query measurements when supported, while Diligent currently reports GPU time as unavailable. The fixed Vulkan desktop captures are recorded in `BENCHMARK_BASELINE.md`.
 
 ### Provisional acceptance targets
 

@@ -57,13 +57,13 @@ jobs:
 
       - name: Install Linux build tools
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison flex gettext libtool ninja-build pkg-config libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
+        run: sudo apt-get update && sudo apt-get install -y autoconf autoconf-archive automake bison clang flex gettext libtool libvulkan-dev mesa-vulkan-drivers ninja-build pkg-config xvfb libx11-dev libx11-xcb-dev libxcb1-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libegl1-mesa-dev libgl1-mesa-dev libgles2-mesa-dev
 
       - name: Configure (Linux)
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          if cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window > configure.log 2>&1; then
+          if CC=clang CXX=clang++ cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DVOXELIZE_RENDERER_BACKEND=diligent -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }} -DVCPKG_MANIFEST_FEATURES=linux-window > configure.log 2>&1; then
             tail -n 40 configure.log
           else
             status=$?
@@ -75,7 +75,7 @@ jobs:
       - name: Configure (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: cmake -S . -B build -A x64 -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
+        run: cmake -S . -B build -A x64 -DVOXELIZE_RENDERER_BACKEND=diligent -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=${{ matrix.triplet }}
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -102,6 +102,16 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: .\build\bin\Release\voxelize_app.exe --headless --frames 3
+
+      - name: Diligent window and Bloom smoke check (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: xvfb-run -a ./build/bin/voxelize_app --frames 3 --diagnostics
+
+      - name: Diligent window and Bloom smoke check (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: .\build\bin\Release\voxelize_app.exe --frames 3 --diagnostics
 
       - name: Upload development build (Linux)
         if: runner.os == 'Linux' && github.ref == 'refs/heads/main'

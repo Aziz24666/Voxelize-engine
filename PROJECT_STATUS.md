@@ -2,9 +2,9 @@
 
 **Released version:** 0.2.0
 
-**Current milestone:** Phase 3 — Rendering foundation (in development)
+**Current milestone:** Phase 3 — Renderer comparison (in development)
 
-**Last updated:** 2026-12-15
+**Last updated:** 2026-12-16
 
 ## Implemented
 
@@ -26,11 +26,12 @@
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The development workload builds a deterministic 6×6 grid (36 chunks) and reports its triangle count in diagnostics.
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
 - Keyboard camera navigation: WASD movement, Q/E vertical movement, and arrow-key look. Camera position and orientation are supplied explicitly to the renderer.
+- Experimental Diligent Engine 2.5.6 backend pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; it renders the same voxel and prop meshes through Diligent's Vulkan backend and runs DiligentFX Bloom from an HDR target. Vulkan remains the default. GPU timestamps, PBR materials, SSAO, shadows, and local GPU performance comparison are still pending.
 
 ## Verification and release
 
 - Repository inspection: complete; the starting repository contained only THIRD_PARTY.md.
-- Local native build: unavailable because the current development environment has no C++ compiler/SDK.
+- Local native build: unavailable because the current development environment has no C++ compiler/SDK. The new Diligent renderer and DiligentFX Bloom path are awaiting Windows/Linux GitHub Actions compilation and windowed smoke checks.
 - GitHub Actions run #10, tag v0.1.0 at commit 62fb305dffa9087337603c4595aed02f042b0d79: Windows x64 and Ubuntu 22.04 x64 Release builds passed.
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
@@ -55,7 +56,7 @@
 
 ## Known limitations
 
-- The demo uses a deterministic 6×6 grid of 36 adjacent chunks, a small procedural five-tile atlas, a basic directional Lambert light, and a generated conventional pyramid. The atlas is a renderer prototype, not an asset/material pipeline; there is no PBR, color-space-correct texture import, mipmapping, shadowing, material editing, or lighting controls. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, and GPU budget reporting are not implemented. GPU timestamps cover command-buffer GPU duration, not CPU frame scheduling or presentation. VMA is not yet connected to the engine's resource-budget policy.
+- The demo uses a deterministic 6×6 grid of 36 adjacent chunks, a small procedural five-tile atlas, a basic directional Lambert light, and a generated conventional pyramid. The Vulkan baseline has no PBR, imported/mipmapped textures, shadows, material editing, or lighting controls. The experimental Diligent backend adds DiligentFX Bloom but not PBR, SSAO, shadows, or GPU timestamps yet, and has not been visually checked on the local GPUs. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, and GPU budget reporting are not implemented. GPU timestamps cover command-buffer GPU duration, not CPU frame scheduling or presentation. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No dynamic world/chunk manager, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input handles quit, Escape, and camera movement/look keys; mouse input and general action mapping are not implemented.

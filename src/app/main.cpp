@@ -8,7 +8,11 @@
 #include "jobs/job_system.hpp"
 #include "platform/hardware_detection.hpp"
 #include "platform/sdl_application.hpp"
+#if defined(VOXELIZE_USE_DILIGENT_RENDERER)
+#include "renderer/diligent_renderer.hpp"
+#else
 #include "renderer/vulkan_renderer.hpp"
+#endif
 #include "world/voxel_chunk.hpp"
 
 #include <algorithm>
@@ -18,6 +22,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <iostream>
 #include <iomanip>
 #include <optional>
@@ -241,6 +246,19 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+#if defined(VOXELIZE_USE_DILIGENT_RENDERER) && defined(__linux__)
+    if (!headless) {
+        // Diligent's Linux Vulkan swapchain currently consumes an XCB window.
+        // X11 mode also works under Wayland through XWayland.
+        if (::setenv("SDL_VIDEODRIVER", "x11", 1) != 0) {
+            voxelize::core::Log(
+                voxelize::core::LogLevel::Critical,
+                "Could not select SDL's X11 video driver for the Diligent renderer.");
+            return 1;
+        }
+    }
+#endif
+
     voxelize::platform::SdlApplication application;
     const auto status = application.Initialize(headless, "Voxelize Engine", 1280, 720);
     if (!status) {
@@ -248,7 +266,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
+#if defined(VOXELIZE_USE_DILIGENT_RENDERER)
+    voxelize::renderer::DiligentRenderer renderer;
+#else
     voxelize::renderer::VulkanRenderer renderer;
+#endif
     std::vector<voxelize::renderer::MeshHandle> visible_meshes;
     visible_meshes.reserve(kDemoWorldChunkCount + 1);
     std::size_t voxel_triangle_count = 0;

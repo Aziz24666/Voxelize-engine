@@ -1,0 +1,797 @@
+#include "renderer/diligent_renderer.hpp"
+
+#include "core/logger.hpp"
+
+#include <SDL3/SDL.h>
+
+#include <Graphics/GraphicsEngine/interface/Buffer.h>
+#include <Graphics/GraphicsEngine/interface/DeviceContext.h>
+#include <Graphics/GraphicsEngine/interface/InputLayout.h>
+#include <Graphics/GraphicsEngine/interface/PipelineState.h>
+#include <Graphics/GraphicsEngine/interface/RenderDevice.h>
+#include <Graphics/GraphicsEngine/interface/Shader.h>
+#include <Graphics/GraphicsEngine/interface/SwapChain.h>
+#include <Graphics/GraphicsEngine/interface/Texture.h>
+#include <Graphics/GraphicsEngineVulkan/interface/EngineFactoryVk.h>
+#include <Platforms/interface/NativeWindow.h>
+#include <Common/interface/RefCntAutoPtr.hpp>
+#include <PostProcess/Bloom/interface/Bloom.hpp>
+#include <PostProcess/Common/interface/PostFXContext.hpp>
+
+namespace Diligent::HLSL {
+#include <Shaders/Common/public/ShaderDefinitions.fxh>
+#include <Shaders/PostProcess/Bloom/public/BloomStructures.fxh>
+} // namespace Diligent::HLSL
+
+#if defined(_WIN32)
+#include <SDL3/SDL_video.h>
+#elif defined(__linux__)
+#include <X11/Xlib-xcb.h>
+#include <xcb/xcb.h>
+#endif
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace voxelize::renderer {
+namespace {
+
+using Matrix4 = std::array<float, 16>;
+using Vector3 = std::array<float, 3>;
+using Vertex = geometry::MeshVertex;
+
+struct SceneConstants final {
+    Matrix4 view_projection{};
+    std::array<float, 4> light_direction{-0.4082483F, 0.8164966F, 0.4082483F, 0.0F};
+};
+
+float Dot(const Vector3& left, const Vector3& right) noexcept {
+    return left[0] * right[0] + left[1] * right[1] + left[2] * right[2];
+}
+
+Vector3 Normalize(const Vector3& value) noexcept {
+    const float length = std::sqrt(Dot(value, value));
+    if (length <= 1.0e-8F) {
+        return {0.0F, 0.0F, 0.0F};
+    }
+    return {value[0] / length, value[1] / length, value[2] / length};
+}
+
+Vector3 Cross(const Vector3& left, const Vector3& right) noexcept {
+    return {
+        left[1] * right[2] - left[2] * right[1],
+        left[2] * right[0] - left[0] * right[2],
+        left[0] * right[1] - left[1] * right[0],
+    };
+}
+
+Matrix4 Multiply(const Matrix4& left, const Matrix4& right) noexcept {
+    Matrix4 result{};
+    for (std::size_t column = 0; column < 4; ++column) {
+        for (std::size_t row = 0; row < 4; ++row) {
+            for (std::size_t index = 0; index < 4; ++index) {
+                result[column * 4 + row] += left[index * 4 + row] * right[column * 4 + index];
+            }
+        }
+    }
+    return result;
+}
+
+Matrix4 CameraViewProjection(
+    std::uint32_t width,
+    std::uint32_t height,
+    const CameraState& camera) noexcept {
+    constexpr float near_plane = 0.1F;
+    constexpr float far_plane = 250.0F;
+    constexpr float field_of_view = 1.0471975512F;
+
+    const float aspect = static_cast<float>(width) / static_cast<float>(height);
+    const float focal_length = 1.0F / std::tan(field_of_view * 0.5F);
+    Matrix4 projection{};
+    projection[0] = focal_length / aspect;
+    projection[5] = -focal_length;
+    projection[10] = far_plane / (near_plane - far_plane);
+    projection[11] = -1.0F;
+    projection[14] = (near_plane * far_plane) / (near_plane - far_plane);
+
+    const Vector3 eye = camera.position;
+    const float cos_pitch = std::cos(camera.pitch_radians);
+    const Vector3 forward = Normalize({
+        std::sin(camera.yaw_radians) * cos_pitch,
+        std::sin(camera.pitch_radians),
+        std::cos(camera.yaw_radians) * cos_pitch,
+    });
+    constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
+    const Vector3 right = Normalize(Cross(forward, world_up));
+    const Vector3 up = Cross(right, forward);
+
+    Matrix4 view{};
+    view[0] = right[0];
+    view[4] = right[1];
+    view[8] = right[2];
+    view[12] = -Dot(right, eye);
+    view[1] = up[0];
+    view[5] = up[1];
+    view[9] = up[2];
+    view[13] = -Dot(up, eye);
+    view[2] = -forward[0];
+    view[6] = -forward[1];
+    view[10] = -forward[2];
+    view[14] = Dot(forward, eye);
+    view[15] = 1.0F;
+    return Multiply(projection, view);
+}
+
+std::uint64_t AllocateRendererIdentifier() noexcept {
+    static std::atomic<std::uint64_t> next_identifier{1};
+    const std::uint64_t value = next_identifier.fetch_add(1, std::memory_order_relaxed);
+    return value == 0 || value == UINT64_MAX ? 0 : value;
+}
+
+core::Status InitFailure(std::string message) {
+    return core::Status::Error(core::StatusCode::InitializationFailed, std::move(message));
+}
+
+constexpr char kVertexShader[] = R"(
+cbuffer SceneConstants
+{
+    float4x4 ViewProjection;
+    float4 LightDirection;
+};
+
+struct VSInput
+{
+    float3 Position   : ATTRIB0;
+    float3 Color       : ATTRIB1;
+    float3 Normal      : ATTRIB2;
+    float2 UV           : ATTRIB3;
+    uint MaterialId     : ATTRIB4;
+};
+
+struct PSInput
+{
+    float4 Position    : SV_POSITION;
+    float3 Color        : COLOR0;
+    float3 Normal       : NORMAL0;
+    nointerpolation uint MaterialId : MATERIAL0;
+};
+
+void main(in VSInput Input, out PSInput Output)
+{
+    Output.Position = mul(ViewProjection, float4(Input.Position, 1.0));
+    Output.Color = Input.Color;
+    Output.Normal = Input.Normal;
+    Output.MaterialId = Input.MaterialId;
+}
+)";
+
+constexpr char kPixelShader[] = R"(
+cbuffer SceneConstants
+{
+    float4x4 ViewProjection;
+    float4 LightDirection;
+};
+
+struct PSInput
+{
+    float4 Position    : SV_POSITION;
+    float3 Color        : COLOR0;
+    float3 Normal       : NORMAL0;
+    nointerpolation uint MaterialId : MATERIAL0;
+};
+
+float4 main(in PSInput Input) : SV_TARGET
+{
+    float3 baseColor = Input.Color;
+    if (Input.MaterialId == 0)      baseColor *= float3(0.30, 0.72, 0.25);
+    else if (Input.MaterialId == 1) baseColor *= float3(0.56, 0.43, 0.28);
+    else if (Input.MaterialId == 2) baseColor *= float3(0.48, 0.31, 0.20);
+    else if (Input.MaterialId == 3) baseColor *= float3(0.55, 0.57, 0.61);
+
+    float nDotL = max(dot(normalize(Input.Normal), normalize(LightDirection.xyz)), 0.0);
+    float lighting = 0.27 + 0.73 * nDotL;
+    float emissive = Input.MaterialId == 4 ? 1.8 : 0.0;
+    return float4(baseColor * lighting + emissive, 1.0);
+}
+)";
+
+constexpr char kCompositeVertexShader[] = R"(
+struct VSOutput
+{
+    float4 Position : SV_POSITION;
+};
+
+void main(uint VertexId : SV_VertexID, out VSOutput Output)
+{
+    float2 position = float2((VertexId << 1) & 2, VertexId & 2);
+    Output.Position = float4(position * float2(2.0, -2.0) + float2(-1.0, 1.0), 0.0, 1.0);
+}
+)";
+
+constexpr char kCompositePixelShader[] = R"(
+Texture2D<float4> SceneColor;
+Texture2D<float4> BloomColor;
+
+float4 main(float4 Position : SV_POSITION) : SV_TARGET
+{
+    int2 pixel = int2(Position.xy);
+    float3 hdrColor = SceneColor.Load(int3(pixel, 0)).rgb + BloomColor.Load(int3(pixel, 0)).rgb;
+    float3 mappedColor = hdrColor / (1.0 + hdrColor);
+    return float4(pow(saturate(mappedColor), 1.0 / 2.2), 1.0);
+}
+)";
+
+} // namespace
+
+struct DiligentRenderer::Impl final {
+    struct MeshSlot final {
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> vertices;
+        Diligent::RefCntAutoPtr<Diligent::IBuffer> indices;
+        std::uint32_t index_count{};
+        std::uint32_t generation{1};
+        bool alive{};
+    };
+
+    std::uint64_t renderer_identifier{};
+    SDL_Window* window{};
+    Diligent::IEngineFactoryVk* factory{};
+    Diligent::RefCntAutoPtr<Diligent::IRenderDevice> device;
+    Diligent::RefCntAutoPtr<Diligent::IDeviceContext> context;
+    Diligent::RefCntAutoPtr<Diligent::ISwapChain> swapchain;
+    Diligent::RefCntAutoPtr<Diligent::ITexture> scene_color;
+    Diligent::RefCntAutoPtr<Diligent::IPipelineState> composite_pipeline;
+    Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
+    Diligent::RefCntAutoPtr<Diligent::IBuffer> constants;
+    std::unique_ptr<Diligent::PostFXContext> postfx_context;
+    std::unique_ptr<Diligent::Bloom> bloom;
+    Diligent::HLSL::BloomAttribs bloom_settings{};
+    std::vector<MeshSlot> meshes;
+    std::vector<std::uint32_t> free_meshes;
+    std::uint32_t width{};
+    std::uint32_t height{};
+    std::uint32_t frame_index{};
+    bool initialized{};
+
+    [[nodiscard]] MeshSlot* FindMesh(MeshHandle handle) noexcept {
+        if (!handle.IsValid() || handle.renderer_identifier != renderer_identifier ||
+            handle.index >= meshes.size()) {
+            return nullptr;
+        }
+        MeshSlot& slot = meshes[handle.index];
+        return slot.alive && slot.generation == handle.generation ? &slot : nullptr;
+    }
+
+    [[nodiscard]] core::Status CreatePipeline() {
+        using namespace Diligent;
+
+        ShaderCreateInfo shader_info;
+        shader_info.SourceLanguage = SHADER_SOURCE_LANGUAGE_HLSL;
+        shader_info.Desc.UseCombinedTextureSamplers = true;
+
+        RefCntAutoPtr<IShader> vertex_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
+        shader_info.Desc.Name = "Voxelize Diligent vertex shader";
+        shader_info.EntryPoint = "main";
+        shader_info.Source = kVertexShader;
+        device->CreateShader(shader_info, &vertex_shader);
+        if (!vertex_shader) {
+            return InitFailure("Diligent could not create the voxel vertex shader.");
+        }
+
+        RefCntAutoPtr<IShader> pixel_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
+        shader_info.Desc.Name = "Voxelize Diligent pixel shader";
+        shader_info.Source = kPixelShader;
+        device->CreateShader(shader_info, &pixel_shader);
+        if (!pixel_shader) {
+            return InitFailure("Diligent could not create the voxel pixel shader.");
+        }
+
+        GraphicsPipelineStateCreateInfo pipeline_info;
+        pipeline_info.PSODesc.Name = "Voxelize Diligent voxel pipeline";
+        pipeline_info.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
+        pipeline_info.GraphicsPipeline.NumRenderTargets = 1;
+        pipeline_info.GraphicsPipeline.RTVFormats[0] = swapchain->GetDesc().ColorBufferFormat;
+        pipeline_info.GraphicsPipeline.DSVFormat = swapchain->GetDesc().DepthBufferFormat;
+        pipeline_info.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        pipeline_info.GraphicsPipeline.RasterizerDesc.CullMode = CULL_MODE_BACK;
+        pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = True;
+        pipeline_info.pVS = vertex_shader;
+        pipeline_info.pPS = pixel_shader;
+
+        std::array<LayoutElement, 5> layout{
+            LayoutElement{0, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, position)), sizeof(Vertex)},
+            LayoutElement{1, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, color)), sizeof(Vertex)},
+            LayoutElement{2, 0, 3, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, normal)), sizeof(Vertex)},
+            LayoutElement{3, 0, 2, VT_FLOAT32, False, static_cast<Uint32>(offsetof(Vertex, uv)), sizeof(Vertex)},
+            LayoutElement{4, 0, 1, VT_UINT32, False, static_cast<Uint32>(offsetof(Vertex, material_id)), sizeof(Vertex)},
+        };
+        pipeline_info.GraphicsPipeline.InputLayout.LayoutElements = layout.data();
+        pipeline_info.GraphicsPipeline.InputLayout.NumElements = static_cast<Uint32>(layout.size());
+
+        std::array<ShaderResourceVariableDesc, 2> variables{
+            ShaderResourceVariableDesc{
+                SHADER_TYPE_VERTEX,
+                "SceneConstants",
+                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+            ShaderResourceVariableDesc{
+                SHADER_TYPE_PIXEL,
+                "SceneConstants",
+                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+        };
+        pipeline_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
+        pipeline_info.PSODesc.ResourceLayout.Variables = variables.data();
+        pipeline_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(variables.size());
+
+        device->CreateGraphicsPipelineState(pipeline_info, &pipeline);
+        if (!pipeline) {
+            return InitFailure("Diligent could not create the voxel graphics pipeline.");
+        }
+
+        BufferDesc constants_desc{
+            "Voxelize Diligent scene constants",
+            sizeof(SceneConstants),
+            BIND_UNIFORM_BUFFER,
+            USAGE_DYNAMIC,
+            CPU_ACCESS_WRITE};
+        device->CreateBuffer(constants_desc, nullptr, &constants);
+        if (!constants) {
+            return InitFailure("Diligent could not create the scene constant buffer.");
+        }
+        IShaderResourceVariable* constants_variable =
+            pipeline->GetStaticVariableByName(SHADER_TYPE_VERTEX, "SceneConstants");
+        if (constants_variable == nullptr) {
+            return InitFailure("Diligent did not expose the scene constant buffer binding.");
+        }
+        constants_variable->Set(constants);
+        IShaderResourceVariable* pixel_constants_variable =
+            pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "SceneConstants");
+        if (pixel_constants_variable == nullptr) {
+            return InitFailure("Diligent did not expose the pixel shader constant buffer binding.");
+        }
+        pixel_constants_variable->Set(constants);
+
+        RefCntAutoPtr<IShader> composite_vertex_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
+        shader_info.Desc.Name = "Voxelize Diligent composite vertex shader";
+        shader_info.Source = kCompositeVertexShader;
+        device->CreateShader(shader_info, &composite_vertex_shader);
+        if (!composite_vertex_shader) {
+            return InitFailure("Diligent could not create the post-process vertex shader.");
+        }
+
+        RefCntAutoPtr<IShader> composite_pixel_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
+        shader_info.Desc.Name = "Voxelize Diligent composite pixel shader";
+        shader_info.Source = kCompositePixelShader;
+        device->CreateShader(shader_info, &composite_pixel_shader);
+        if (!composite_pixel_shader) {
+            return InitFailure("Diligent could not create the post-process pixel shader.");
+        }
+
+        GraphicsPipelineStateCreateInfo composite_info;
+        composite_info.PSODesc.Name = "Voxelize Diligent HDR and bloom composite";
+        composite_info.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
+        composite_info.GraphicsPipeline.NumRenderTargets = 1;
+        composite_info.GraphicsPipeline.RTVFormats[0] = swapchain->GetDesc().ColorBufferFormat;
+        composite_info.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        composite_info.GraphicsPipeline.RasterizerDesc.CullMode = CULL_MODE_NONE;
+        composite_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = False;
+        composite_info.pVS = composite_vertex_shader;
+        composite_info.pPS = composite_pixel_shader;
+        const std::array<ShaderResourceVariableDesc, 2> composite_variables{
+            ShaderResourceVariableDesc{
+                SHADER_TYPE_PIXEL,
+                "SceneColor",
+                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+            ShaderResourceVariableDesc{
+                SHADER_TYPE_PIXEL,
+                "BloomColor",
+                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+        };
+        composite_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
+        composite_info.PSODesc.ResourceLayout.Variables = composite_variables.data();
+        composite_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(composite_variables.size());
+        device->CreateGraphicsPipelineState(composite_info, &composite_pipeline);
+        if (!composite_pipeline) {
+            return InitFailure("Diligent could not create the HDR and bloom composite pipeline.");
+        }
+
+        postfx_context = std::make_unique<PostFXContext>(device, PostFXContext::CreateInfo{});
+        bloom = std::make_unique<Bloom>(device, Bloom::CreateInfo{});
+        bloom_settings.Intensity = 0.18F;
+        bloom_settings.Threshold = 1.0F;
+        bloom_settings.Radius = 0.7F;
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] bool CreateSceneColorTarget() {
+        using namespace Diligent;
+        scene_color.Release();
+        TextureDesc scene_color_desc;
+        scene_color_desc.Name = "Voxelize Diligent HDR scene color";
+        scene_color_desc.Type = RESOURCE_DIM_TEX_2D;
+        scene_color_desc.Width = width;
+        scene_color_desc.Height = height;
+        scene_color_desc.Format = TEX_FORMAT_R16G16B16A16_FLOAT;
+        scene_color_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+        device->CreateTexture(scene_color_desc, &scene_color);
+        return scene_color != nullptr;
+    }
+
+    [[nodiscard]] core::Status Initialize(SDL_Window* target_window, GpuPreference preference) {
+        using namespace Diligent;
+        renderer_identifier = AllocateRendererIdentifier();
+        if (renderer_identifier == 0) {
+            return InitFailure("No renderer resource identifiers remain.");
+        }
+        if (target_window == nullptr) {
+            return InitFailure("Diligent renderer requires an SDL window.");
+        }
+        window = target_window;
+        factory = GetEngineFactoryVk();
+        if (factory == nullptr) {
+            return InitFailure("Diligent Vulkan factory is unavailable.");
+        }
+
+        Uint32 adapter_count = 0;
+        factory->EnumerateAdapters({}, adapter_count, nullptr);
+        std::vector<GraphicsAdapterInfo> adapters(adapter_count);
+        if (adapter_count > 0) {
+            factory->EnumerateAdapters({}, adapter_count, adapters.data());
+        }
+
+        Uint32 selected_adapter = DEFAULT_ADAPTER_ID;
+        const ADAPTER_TYPE requested_type = preference == GpuPreference::Integrated
+            ? ADAPTER_TYPE_INTEGRATED
+            : (preference == GpuPreference::Discrete ? ADAPTER_TYPE_DISCRETE : ADAPTER_TYPE_UNKNOWN);
+        if (requested_type != ADAPTER_TYPE_UNKNOWN) {
+            selected_adapter = adapter_count;
+            for (Uint32 index = 0; index < adapter_count; ++index) {
+                if (adapters[index].Type == requested_type) {
+                    selected_adapter = index;
+                    break;
+                }
+            }
+            if (selected_adapter == adapter_count) {
+                return InitFailure("Diligent did not find a GPU matching the requested adapter type.");
+            }
+        } else if (adapter_count > 0) {
+            selected_adapter = 0;
+        }
+
+        EngineVkCreateInfo engine_info;
+        engine_info.AdapterId = selected_adapter;
+        engine_info.DeviceLocalMemoryReserveSize = 0;
+        engine_info.HostVisibleMemoryReserveSize = 0;
+        engine_info.DynamicHeapSize = 8U << 20U;
+        factory->CreateDeviceAndContextsVk(engine_info, &device, &context);
+        if (!device || !context) {
+            return InitFailure("Diligent could not create a Vulkan device and immediate context.");
+        }
+
+        int drawable_width = 0;
+        int drawable_height = 0;
+        if (!SDL_GetWindowSizeInPixels(window, &drawable_width, &drawable_height) ||
+            drawable_width <= 0 || drawable_height <= 0) {
+            return InitFailure("Diligent window has no drawable pixel extent.");
+        }
+        SwapChainDesc swapchain_desc;
+        swapchain_desc.Width = static_cast<Uint32>(drawable_width);
+        swapchain_desc.Height = static_cast<Uint32>(drawable_height);
+        width = swapchain_desc.Width;
+        height = swapchain_desc.Height;
+
+        NativeWindow native_window{};
+        const SDL_PropertiesID properties = SDL_GetWindowProperties(window);
+#if defined(_WIN32)
+        native_window.hWnd = SDL_GetPointerProperty(
+            properties, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
+        if (native_window.hWnd == nullptr) {
+            return InitFailure("SDL did not provide a Win32 window handle to Diligent.");
+        }
+#elif defined(__linux__)
+        void* display = SDL_GetPointerProperty(
+            properties, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);
+        const Sint64 window_id = SDL_GetNumberProperty(
+            properties, SDL_PROP_WINDOW_X11_WINDOW_NUMBER, 0);
+        if (display == nullptr || window_id == 0) {
+            return InitFailure("SDL did not provide an X11 window to Diligent.");
+        }
+        xcb_connection_t* connection = XGetXCBConnection(static_cast<Display*>(display));
+        if (connection == nullptr || xcb_connection_has_error(connection) != 0) {
+            return InitFailure("Diligent could not obtain SDL's XCB connection.");
+        }
+        native_window.WindowId = static_cast<Uint32>(window_id);
+        native_window.pDisplay = display;
+        native_window.pXCBConnection = connection;
+#else
+        return InitFailure("The Diligent Vulkan prototype currently supports Windows and Linux only.");
+#endif
+
+        factory->CreateSwapChainVk(device, context, swapchain_desc, native_window, &swapchain);
+        if (!swapchain) {
+            return InitFailure("Diligent could not create a Vulkan swapchain for the SDL window.");
+        }
+        const core::Status pipeline_status = CreatePipeline();
+        if (!pipeline_status) {
+            return pipeline_status;
+        }
+        initialized = true;
+
+        std::string message = "Diligent Vulkan adapter: ";
+        message += adapter_count > selected_adapter
+            ? adapters[selected_adapter].Description
+            : "default adapter";
+        core::Log(core::LogLevel::Info, message);
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status CreateMesh(const geometry::MeshData& mesh, MeshHandle& handle) {
+        using namespace Diligent;
+        handle = {};
+        if (!initialized) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent renderer is not initialized.");
+        }
+        if (!geometry::IsValidTriangleMesh(mesh)) {
+            return core::Status::Error(core::StatusCode::InvalidArgument, "Diligent mesh data is invalid.");
+        }
+
+        const std::uint32_t slot_index = free_meshes.empty()
+            ? static_cast<std::uint32_t>(meshes.size())
+            : free_meshes.back();
+        if (slot_index == MeshHandle::kInvalidIndex) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent mesh handle capacity is exhausted.");
+        }
+        const bool append_slot = free_meshes.empty();
+        if (append_slot) {
+            meshes.emplace_back();
+        } else {
+            free_meshes.pop_back();
+        }
+        MeshSlot& slot = meshes[slot_index];
+
+        BufferDesc vertex_desc{
+            "Voxelize Diligent mesh vertices",
+            static_cast<Uint64>(mesh.vertices.size() * sizeof(Vertex)),
+            BIND_VERTEX_BUFFER,
+            USAGE_IMMUTABLE};
+        BufferData vertex_data{mesh.vertices.data(), vertex_desc.Size};
+        device->CreateBuffer(vertex_desc, &vertex_data, &slot.vertices);
+        if (!slot.vertices) {
+            slot.vertices.Release();
+            if (append_slot) {
+                meshes.pop_back();
+            } else {
+                free_meshes.push_back(slot_index);
+            }
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent vertex-buffer creation failed.");
+        }
+
+        BufferDesc index_desc{
+            "Voxelize Diligent mesh indices",
+            static_cast<Uint64>(mesh.indices.size() * sizeof(std::uint32_t)),
+            BIND_INDEX_BUFFER,
+            USAGE_IMMUTABLE};
+        BufferData index_data{mesh.indices.data(), index_desc.Size};
+        device->CreateBuffer(index_desc, &index_data, &slot.indices);
+        if (!slot.indices) {
+            slot.vertices.Release();
+            if (append_slot) {
+                meshes.pop_back();
+            } else {
+                free_meshes.push_back(slot_index);
+            }
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent index-buffer creation failed.");
+        }
+
+        slot.index_count = static_cast<std::uint32_t>(mesh.indices.size());
+        slot.alive = true;
+        handle = {renderer_identifier, slot_index, slot.generation};
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status DestroyMesh(MeshHandle handle) {
+        MeshSlot* slot = FindMesh(handle);
+        if (slot == nullptr) {
+            return core::Status::Error(core::StatusCode::InvalidArgument, "Diligent mesh handle is stale or belongs to another renderer.");
+        }
+        slot->vertices.Release();
+        slot->indices.Release();
+        slot->index_count = 0;
+        slot->alive = false;
+        ++slot->generation;
+        if (slot->generation == 0) {
+            slot->generation = 1;
+        }
+        free_meshes.push_back(handle.index);
+        return core::Status::Ok();
+    }
+
+    [[nodiscard]] core::Status Render(
+        std::span<const MeshHandle> visible_meshes,
+        const CameraState& camera) {
+        using namespace Diligent;
+        if (!initialized || !swapchain || !context) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent renderer is not initialized.");
+        }
+
+        int drawable_width = 0;
+        int drawable_height = 0;
+        if (!SDL_GetWindowSizeInPixels(window, &drawable_width, &drawable_height)) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "SDL could not query the Diligent window size.");
+        }
+        if (drawable_width <= 0 || drawable_height <= 0) {
+            return core::Status::Ok();
+        }
+        if (static_cast<std::uint32_t>(drawable_width) != width ||
+            static_cast<std::uint32_t>(drawable_height) != height) {
+            width = static_cast<std::uint32_t>(drawable_width);
+            height = static_cast<std::uint32_t>(drawable_height);
+            swapchain->Resize(width, height);
+            if (!CreateSceneColorTarget()) {
+                return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not recreate the HDR scene target after resize.");
+            }
+        }
+
+        if (!scene_color && !CreateSceneColorTarget()) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not create the HDR scene target.");
+        }
+
+        SceneConstants scene_constants;
+        scene_constants.view_projection = CameraViewProjection(width, height, camera);
+        void* mapped_constants = nullptr;
+        context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, &mapped_constants);
+        if (mapped_constants == nullptr) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not map the scene constant buffer.");
+        }
+        std::memcpy(mapped_constants, &scene_constants, sizeof(scene_constants));
+        context->UnmapBuffer(constants, MAP_WRITE);
+
+        ITextureView* render_target = scene_color->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+        ITextureView* depth_target = swapchain->GetDepthBufferDSV();
+        if (render_target == nullptr || depth_target == nullptr) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent swapchain attachments are unavailable.");
+        }
+        context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        const Viewport viewport{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height), 0.0F, 1.0F};
+        context->SetViewports(1, &viewport, width, height);
+        constexpr float clear_color[4]{0.204F, 0.251F, 0.310F, 1.0F};
+        context->ClearRenderTarget(render_target, clear_color, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->ClearDepthStencil(
+            depth_target,
+            CLEAR_DEPTH_FLAG,
+            1.0F,
+            0,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->SetPipelineState(pipeline);
+
+        for (const MeshHandle handle : visible_meshes) {
+            MeshSlot* slot = FindMesh(handle);
+            if (slot == nullptr) {
+                return core::Status::Error(core::StatusCode::InvalidArgument, "Diligent render list contains a stale mesh handle.");
+            }
+            IBuffer* vertex_buffer = slot->vertices;
+            const Uint64 offset = 0;
+            context->SetVertexBuffers(
+                0,
+                1,
+                &vertex_buffer,
+                &offset,
+                RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+                SET_VERTEX_BUFFERS_FLAG_RESET);
+            context->SetIndexBuffer(slot->indices, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
+            context->DrawIndexed(draw);
+        }
+        context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
+        PostFXContext::FrameDesc postfx_frame;
+        postfx_frame.Index = frame_index++;
+        postfx_frame.Width = width;
+        postfx_frame.Height = height;
+        postfx_frame.OutputWidth = width;
+        postfx_frame.OutputHeight = height;
+        postfx_context->PrepareResources(device, postfx_frame, PostFXContext::FEATURE_FLAG_NONE);
+        bloom->PrepareResources(device, context, postfx_context.get(), Bloom::FEATURE_FLAG_NONE);
+        PostFXContext::RenderAttributes postfx_attributes;
+        postfx_attributes.pDevice = device;
+        postfx_attributes.pDeviceContext = context;
+        postfx_context->Execute(postfx_attributes);
+
+        Bloom::RenderAttributes bloom_attributes;
+        bloom_attributes.pDevice = device;
+        bloom_attributes.pDeviceContext = context;
+        bloom_attributes.pPostFXContext = postfx_context.get();
+        bloom_attributes.pColorBufferSRV = scene_color->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+        bloom_attributes.pBloomAttribs = &bloom_settings;
+        bloom->Execute(bloom_attributes);
+
+        ITextureView* backbuffer = swapchain->GetCurrentBackBufferRTV();
+        if (backbuffer == nullptr || bloom->GetBloomTextureSRV() == nullptr) {
+            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent post-process output is unavailable.");
+        }
+        context->SetRenderTargets(1, &backbuffer, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->SetViewports(1, &viewport, width, height);
+        context->SetPipelineState(composite_pipeline);
+        IShaderResourceVariable* scene_color_variable =
+            composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "SceneColor");
+        IShaderResourceVariable* bloom_color_variable =
+            composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "BloomColor");
+        scene_color_variable->Set(
+            scene_color->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE),
+            SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+        bloom_color_variable->Set(
+            bloom->GetBloomTextureSRV(),
+            SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+        context->Draw(DrawAttribs{3, DRAW_FLAG_NONE});
+        context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        swapchain->Present();
+        return core::Status::Ok();
+    }
+
+    void Shutdown() noexcept {
+        if (context) {
+            context->Flush();
+        }
+        meshes.clear();
+        free_meshes.clear();
+        constants.Release();
+        bloom.reset();
+        postfx_context.reset();
+        composite_pipeline.Release();
+        scene_color.Release();
+        pipeline.Release();
+        swapchain.Release();
+        context.Release();
+        device.Release();
+        initialized = false;
+    }
+};
+
+DiligentRenderer::DiligentRenderer() : impl_(std::make_unique<Impl>()) {}
+DiligentRenderer::~DiligentRenderer() {
+    if (impl_) {
+        impl_->Shutdown();
+    }
+}
+
+core::Status DiligentRenderer::Initialize(SDL_Window* window, GpuPreference gpu_preference) {
+    return impl_->Initialize(window, gpu_preference);
+}
+
+core::Status DiligentRenderer::CreateMesh(const geometry::MeshData& mesh, MeshHandle& handle) {
+    return impl_->CreateMesh(mesh, handle);
+}
+
+core::Status DiligentRenderer::DestroyMesh(MeshHandle handle) {
+    return impl_->DestroyMesh(handle);
+}
+
+core::Status DiligentRenderer::Render(
+    std::span<const MeshHandle> visible_meshes,
+    const CameraState& camera) {
+    return impl_->Render(visible_meshes, camera);
+}
+
+bool DiligentRenderer::GpuTimestampsAvailable() const noexcept {
+    return false;
+}
+
+core::Status DiligentRenderer::FinalizeGpuTimings() {
+    return core::Status::Ok();
+}
+
+core::FrameTimingSnapshot DiligentRenderer::GpuTimingSnapshot() const noexcept {
+    return {};
+}
+
+} // namespace voxelize::renderer

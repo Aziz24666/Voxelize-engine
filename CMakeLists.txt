@@ -9,6 +9,43 @@ include(CTest)
 include(GNUInstallDirs)
 
 option(VOXELIZE_BUILD_TESTS "Build native unit tests" ${BUILD_TESTING})
+set(VOXELIZE_RENDERER_BACKEND "vulkan" CACHE STRING "Renderer backend used by the demo app")
+set_property(CACHE VOXELIZE_RENDERER_BACKEND PROPERTY STRINGS vulkan diligent)
+
+if(NOT VOXELIZE_RENDERER_BACKEND STREQUAL "vulkan" AND
+   NOT VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    message(FATAL_ERROR "VOXELIZE_RENDERER_BACKEND must be either 'vulkan' or 'diligent'")
+endif()
+
+if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    include(FetchContent)
+
+    # DiligentFX depends on DiligentTools. Keep the dependency focused on the
+    # Vulkan backend and FX components; upstream samples/tests are not needed.
+    set(DILIGENT_BUILD_TOOLS ON CACHE BOOL "Build DiligentTools required by DiligentFX" FORCE)
+    set(DILIGENT_BUILD_FX ON CACHE BOOL "Build DiligentFX for renderer evaluation" FORCE)
+    set(DILIGENT_BUILD_SAMPLES OFF CACHE BOOL "Do not build upstream Diligent samples" FORCE)
+    set(DILIGENT_BUILD_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
+    set(DILIGENT_BUILD_CORE_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
+    set(DILIGENT_BUILD_TOOLS_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
+    set(DILIGENT_BUILD_FX_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
+    set(DILIGENT_BUILD_SAMPLES_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
+    set(DILIGENT_NO_DIRECT3D11 ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_DIRECT3D12 ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_OPENGL ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_VULKAN OFF CACHE BOOL "Enable the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_WEBGPU ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_ARCHIVER ON CACHE BOOL "Disable unused Diligent archiver" FORCE)
+    set(DILIGENT_NO_RENDER_STATE_PACKAGER ON CACHE BOOL "Disable unused Diligent tool" FORCE)
+
+    FetchContent_Declare(diligent_engine
+        GIT_REPOSITORY https://github.com/DiligentGraphics/DiligentEngine.git
+        GIT_TAG 5301bfd3bb36fe231fee31ae2a28a4e5175a7551
+        GIT_SUBMODULES DiligentCore DiligentFX DiligentTools
+        GIT_SUBMODULES_RECURSE TRUE
+    )
+    FetchContent_MakeAvailable(diligent_engine)
+endif()
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -86,6 +123,9 @@ target_link_libraries(voxelize_world PUBLIC voxelize_core)
 add_library(voxelize_renderer
     src/engine/renderer/vulkan_renderer.cpp
 )
+if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    target_sources(voxelize_renderer PRIVATE src/engine/renderer/diligent_renderer.cpp)
+endif()
 target_include_directories(voxelize_renderer PUBLIC src/engine)
 target_link_libraries(voxelize_renderer PRIVATE
     voxelize_core
@@ -94,6 +134,18 @@ target_link_libraries(voxelize_renderer PRIVATE
     vk-bootstrap::vk-bootstrap
     GPUOpen::VulkanMemoryAllocator
 )
+if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    target_link_libraries(voxelize_renderer PRIVATE
+        Diligent-GraphicsEngineVk-static
+        DiligentFX
+    )
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
+        pkg_check_modules(X11_XCB REQUIRED IMPORTED_TARGET x11-xcb)
+        target_link_libraries(voxelize_renderer PRIVATE PkgConfig::XCB PkgConfig::X11_XCB)
+    endif()
+endif()
 
 add_library(voxelize_platform_sdl
     src/engine/platform/hardware_detection.cpp
@@ -111,6 +163,9 @@ target_link_libraries(voxelize_app PRIVATE
     voxelize_renderer
     voxelize_platform_sdl
 )
+if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
+    target_compile_definitions(voxelize_app PRIVATE VOXELIZE_USE_DILIGENT_RENDERER=1)
+endif()
 set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
