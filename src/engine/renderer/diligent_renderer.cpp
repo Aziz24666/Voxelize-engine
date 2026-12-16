@@ -20,6 +20,7 @@
 
 namespace Diligent::HLSL {
 #include <Shaders/Common/public/ShaderDefinitions.fxh>
+#include <Shaders/Common/public/BasicStructures.fxh>
 #include <Shaders/PostProcess/Bloom/public/BloomStructures.fxh>
 } // namespace Diligent::HLSL
 
@@ -247,6 +248,8 @@ struct DiligentRenderer::Impl final {
     Diligent::RefCntAutoPtr<Diligent::IDeviceContext> context;
     Diligent::RefCntAutoPtr<Diligent::ISwapChain> swapchain;
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_color;
+    Diligent::RefCntAutoPtr<Diligent::ITexture> scene_depth;
+    Diligent::RefCntAutoPtr<Diligent::ITexture> motion_vectors;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> composite_pipeline;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> constants;
@@ -416,6 +419,8 @@ struct DiligentRenderer::Impl final {
     [[nodiscard]] bool CreateSceneColorTarget() {
         using namespace Diligent;
         scene_color.Release();
+        scene_depth.Release();
+        motion_vectors.Release();
         TextureDesc scene_color_desc;
         scene_color_desc.Name = "Voxelize Diligent HDR scene color";
         scene_color_desc.Type = RESOURCE_DIM_TEX_2D;
@@ -424,7 +429,31 @@ struct DiligentRenderer::Impl final {
         scene_color_desc.Format = TEX_FORMAT_R16G16B16A16_FLOAT;
         scene_color_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
         device->CreateTexture(scene_color_desc, &scene_color);
-        return scene_color != nullptr;
+        if (!scene_color) {
+            return false;
+        }
+
+        TextureDesc scene_depth_desc;
+        scene_depth_desc.Name = "Voxelize Diligent scene depth";
+        scene_depth_desc.Type = RESOURCE_DIM_TEX_2D;
+        scene_depth_desc.Width = width;
+        scene_depth_desc.Height = height;
+        scene_depth_desc.Format = TEX_FORMAT_D32_FLOAT;
+        scene_depth_desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
+        device->CreateTexture(scene_depth_desc, &scene_depth);
+        if (!scene_depth) {
+            return false;
+        }
+
+        TextureDesc motion_vectors_desc;
+        motion_vectors_desc.Name = "Voxelize Diligent zero motion vectors";
+        motion_vectors_desc.Type = RESOURCE_DIM_TEX_2D;
+        motion_vectors_desc.Width = width;
+        motion_vectors_desc.Height = height;
+        motion_vectors_desc.Format = TEX_FORMAT_RG16_FLOAT;
+        motion_vectors_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+        device->CreateTexture(motion_vectors_desc, &motion_vectors);
+        return motion_vectors != nullptr;
     }
 
     [[nodiscard]] core::Status Initialize(SDL_Window* target_window, GpuPreference preference) {
@@ -657,7 +686,7 @@ struct DiligentRenderer::Impl final {
         context->UnmapBuffer(constants, MAP_WRITE);
 
         ITextureView* render_target = scene_color->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
-        ITextureView* depth_target = swapchain->GetDepthBufferDSV();
+        ITextureView* depth_target = scene_depth->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
         if (render_target == nullptr || depth_target == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent swapchain attachments are unavailable.");
         }
@@ -672,6 +701,11 @@ struct DiligentRenderer::Impl final {
             1.0F,
             0,
             RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        ITextureView* motion_target = motion_vectors->GetDefaultView(TEXTURE_VIEW_RENDER_TARGET);
+        constexpr float zero_motion[4]{};
+        context->SetRenderTargets(1, &motion_target, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->ClearRenderTarget(motion_target, zero_motion, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetPipelineState(pipeline);
 
         for (const MeshHandle handle : visible_meshes) {
@@ -702,9 +736,33 @@ struct DiligentRenderer::Impl final {
         postfx_frame.OutputHeight = height;
         postfx_context->PrepareResources(device, postfx_frame, PostFXContext::FEATURE_FLAG_NONE);
         bloom->PrepareResources(device, context, postfx_context.get(), Bloom::FEATURE_FLAG_NONE);
+
+        HLSL::CameraAttribs fx_camera{};
+        fx_camera.f4Position = float4{
+            camera.position[0], camera.position[1], camera.position[2], 1.0F};
+        fx_camera.f4ViewportSize = float4{
+            static_cast<float>(width),
+            static_cast<float>(height),
+            1.0F / static_cast<float>(width),
+            1.0F / static_cast<float>(height)};
+        fx_camera.fNearPlaneZ = 0.1F;
+        fx_camera.fFarPlaneZ = 250.0F;
+        fx_camera.fHandness = 1.0F;
+        fx_camera.uiFrameIndex = frame_index;
+        fx_camera.mView = float4x4::Identity();
+        fx_camera.mProj = float4x4::Identity();
+        fx_camera.mViewProj = float4x4::Identity();
+        fx_camera.mViewInv = float4x4::Identity();
+        fx_camera.mProjInv = float4x4::Identity();
+        fx_camera.mViewProjInv = float4x4::Identity();
         PostFXContext::RenderAttributes postfx_attributes;
         postfx_attributes.pDevice = device;
         postfx_attributes.pDeviceContext = context;
+        postfx_attributes.pCurrDepthBufferSRV = scene_depth->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+        postfx_attributes.pPrevDepthBufferSRV = postfx_attributes.pCurrDepthBufferSRV;
+        postfx_attributes.pMotionVectorsSRV = motion_vectors->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
+        postfx_attributes.pCurrCamera = &fx_camera;
+        postfx_attributes.pPrevCamera = &fx_camera;
         postfx_context->Execute(postfx_attributes);
 
         Bloom::RenderAttributes bloom_attributes;
@@ -749,6 +807,8 @@ struct DiligentRenderer::Impl final {
         postfx_context.reset();
         composite_pipeline.Release();
         scene_color.Release();
+        scene_depth.Release();
+        motion_vectors.Release();
         pipeline.Release();
         swapchain.Release();
         context.Release();
