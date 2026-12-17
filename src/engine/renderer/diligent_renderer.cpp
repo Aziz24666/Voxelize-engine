@@ -317,8 +317,9 @@ struct DiligentRenderer::Impl final {
         pipeline_info.PSODesc.Name = "Voxelize Diligent voxel pipeline";
         pipeline_info.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
         pipeline_info.GraphicsPipeline.NumRenderTargets = 1;
-        pipeline_info.GraphicsPipeline.RTVFormats[0] = swapchain->GetDesc().ColorBufferFormat;
-        pipeline_info.GraphicsPipeline.DSVFormat = swapchain->GetDesc().DepthBufferFormat;
+        // The voxel pass targets the HDR scene texture and its D32 depth target.
+        pipeline_info.GraphicsPipeline.RTVFormats[0] = TEX_FORMAT_RGBA16_FLOAT;
+        pipeline_info.GraphicsPipeline.DSVFormat = TEX_FORMAT_D32_FLOAT;
         pipeline_info.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         pipeline_info.GraphicsPipeline.RasterizerDesc.CullMode = CULL_MODE_BACK;
         pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = True;
