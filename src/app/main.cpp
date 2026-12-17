@@ -30,68 +30,12 @@
 #include <string_view>
 #include <thread>
 #include <vector>
-#if defined(_WIN32)
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
-#include <dbghelp.h>
-#include <cstdio>
-#endif
 
 namespace {
 
 constexpr std::size_t kDemoWorldChunksPerAxis = 6;
 constexpr std::size_t kDemoWorldChunkCount =
     kDemoWorldChunksPerAxis * kDemoWorldChunksPerAxis;
-
-#if defined(_WIN32)
-LONG WINAPI ReportUnhandledWindowsException(EXCEPTION_POINTERS* exception) {
-    const DWORD code = exception != nullptr && exception->ExceptionRecord != nullptr
-        ? exception->ExceptionRecord->ExceptionCode
-        : 0;
-    const void* address = exception != nullptr && exception->ExceptionRecord != nullptr
-        ? exception->ExceptionRecord->ExceptionAddress
-        : nullptr;
-    const auto image_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
-    const auto instruction = reinterpret_cast<std::uintptr_t>(address);
-    const auto relative_address = instruction >= image_base ? instruction - image_base : 0;
-    std::fprintf(
-        stderr,
-        "[FATAL] Unhandled Windows exception 0x%08lX at %p (image base %p, RVA 0x%llX)\n",
-        code,
-        address,
-        reinterpret_cast<const void*>(image_base),
-        static_cast<unsigned long long>(relative_address));
-    HANDLE process = GetCurrentProcess();
-    SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
-    if (SymInitialize(process, nullptr, TRUE)) {
-        alignas(SYMBOL_INFO)
-            std::array<char, sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(char)> symbol_storage{};
-        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(symbol_storage.data());
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-        symbol->MaxNameLen = MAX_SYM_NAME;
-        DWORD64 symbol_displacement = 0;
-        if (SymFromAddr(process, instruction, &symbol_displacement, symbol)) {
-            IMAGEHLP_LINE64 source_line{};
-            source_line.SizeOfStruct = sizeof(source_line);
-            DWORD line_displacement = 0;
-            if (SymGetLineFromAddr64(process, instruction, &line_displacement, &source_line)) {
-                std::fprintf(
-                    stderr,
-                    "[FATAL] Faulting symbol: %s at %s:%lu\n",
-                    symbol->Name,
-                    source_line.FileName,
-                    source_line.LineNumber);
-            } else {
-                std::fprintf(stderr, "[FATAL] Faulting symbol: %s\n", symbol->Name);
-            }
-        }
-        SymCleanup(process);
-    }
-    std::fflush(stderr);
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-#endif
 
 std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value) {
     using voxelize::core::PerformanceTier;
@@ -225,10 +169,6 @@ voxelize::geometry::MeshData CreateDemoPyramidMesh() {
 } // namespace
 
 int main(int argc, char** argv) {
-#if defined(_WIN32)
-    SetUnhandledExceptionFilter(&ReportUnhandledWindowsException);
-#endif
-
     bool headless = false;
     bool diagnostics = false;
     std::size_t frame_limit = 0;
@@ -331,7 +271,6 @@ int main(int argc, char** argv) {
         voxelize::core::Log(voxelize::core::LogLevel::Critical, status.Message());
         return 1;
     }
-    voxelize::core::Log(voxelize::core::LogLevel::Debug, "SDL application initialization completed.");
 
 #if defined(VOXELIZE_USE_DILIGENT_RENDERER)
     voxelize::renderer::DiligentRenderer renderer;
@@ -342,21 +281,14 @@ int main(int argc, char** argv) {
     visible_meshes.reserve(kDemoWorldChunkCount + 1);
     std::size_t voxel_triangle_count = 0;
     if (!headless) {
-        voxelize::core::Log(voxelize::core::LogLevel::Debug, "Starting renderer initialization.");
         const auto renderer_status = renderer.Initialize(application.Window(), gpu_preference);
         if (!renderer_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
             return 1;
         }
-        voxelize::core::Log(
-            voxelize::core::LogLevel::Debug,
-            "Windowed renderer initialization completed.");
 
         using voxelize::world::ChunkCoordinate;
         using voxelize::world::VoxelChunk;
-        voxelize::core::Log(
-            voxelize::core::LogLevel::Debug,
-            "Building the demo voxel chunk meshes.");
         std::vector<ChunkCoordinate> chunk_coordinates;
         std::vector<VoxelChunk> chunks;
         chunk_coordinates.reserve(kDemoWorldChunkCount);
@@ -393,33 +325,21 @@ int main(int argc, char** argv) {
                 const auto terrain_mesh = chunks[index].BuildMesh(chunk_coordinates[index], neighbors);
                 voxel_triangle_count += terrain_mesh.indices.size() / 3;
                 voxelize::renderer::MeshHandle terrain_handle;
-                const std::string upload_message =
-                    "Uploading voxel chunk mesh " + std::to_string(index + 1) + ".";
-                voxelize::core::Log(voxelize::core::LogLevel::Debug, upload_message);
                 const auto mesh_status = renderer.CreateMesh(terrain_mesh, terrain_handle);
                 if (!mesh_status) {
                     voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
                     return 1;
                 }
-                voxelize::core::Log(
-                    voxelize::core::LogLevel::Debug,
-                    "Voxel chunk mesh upload completed.");
                 visible_meshes.push_back(terrain_handle);
             }
         }
 
         voxelize::renderer::MeshHandle prop_handle;
-        voxelize::core::Log(
-            voxelize::core::LogLevel::Debug,
-            "Uploading the demo prop mesh.");
         const auto prop_status = renderer.CreateMesh(prop_mesh, prop_handle);
         if (!prop_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, prop_status.Message());
             return 1;
         }
-        voxelize::core::Log(
-            voxelize::core::LogLevel::Debug,
-            "Demo prop mesh upload completed.");
         visible_meshes.push_back(prop_handle);
     }
 
@@ -451,13 +371,11 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (!headless) {
-            voxelize::core::Log(voxelize::core::LogLevel::Debug, "Starting frame rendering.");
             const auto render_status = renderer.Render(visible_meshes, camera);
             if (!render_status) {
                 voxelize::core::Log(voxelize::core::LogLevel::Critical, render_status.Message());
                 return 1;
             }
-            voxelize::core::Log(voxelize::core::LogLevel::Debug, "Frame rendering completed.");
         }
 
         ++completed_frames;

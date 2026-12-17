@@ -37,7 +37,6 @@ jobs:
         run: cmake -S . -B build -A x64 -DVOXELIZE_RENDERER_BACKEND=diligent -DCMAKE_TOOLCHAIN_FILE="$env:VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" -DVCPKG_TARGET_TRIPLET=x64-windows-static
 
       - name: Build
-        id: build
         run: cmake --build build --config Release --parallel
 
       - name: Run native tests
@@ -56,14 +55,12 @@ jobs:
         run: .\build\bin\Release\voxelize_app.exe --frames 3 --diagnostics
 
       - name: Upload development build
-        if: always() && steps.build.outcome == 'success' && github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main'
         uses: actions/upload-artifact@v6
         with:
           name: voxelize-dev-windows-x64-${{ github.sha }}
           path: |
             build/bin/Release/voxelize_app.exe
-            build/bin/Release/voxelize_app.map
-            build/bin/Release/voxelize_app.pdb
             build/bin/Release/shaders/*.spv
           if-no-files-found: error
           retention-days: 3

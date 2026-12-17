@@ -1,15 +1,9 @@
 cmake_minimum_required(VERSION 3.28)
 
 cmake_policy(SET CMP0091 NEW)
-cmake_policy(SET CMP0141 NEW)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
-set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
 
 project(VoxelizeEngine VERSION 0.2.0 LANGUAGES CXX)
-
-if(MSVC)
-    add_compile_options(/Zi)
-endif()
 
 include(CTest)
 include(GNUInstallDirs)
@@ -45,7 +39,7 @@ if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
         set(DILIGENT_NO_DIRECT3D12 ON CACHE BOOL "Disable the unused Direct3D 12 backend" FORCE)
         set(DILIGENT_NO_VULKAN OFF CACHE BOOL "Enable the Vulkan backend" FORCE)
     endif()
-    set(DILIGENT_NO_WEBGPU ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_WEBGPU ON CACHE BOOL "Disable the unused WebGPU backend" FORCE)
     set(DILIGENT_NO_ARCHIVER ON CACHE BOOL "Disable unused Diligent archiver" FORCE)
     set(DILIGENT_NO_RENDER_STATE_PACKAGER ON CACHE BOOL "Disable unused Diligent tool" FORCE)
 
@@ -190,18 +184,9 @@ if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
         target_compile_definitions(voxelize_app PRIVATE VOXELIZE_USE_DILIGENT_D3D12=1)
     endif()
 endif()
-if(MSVC)
-    target_link_libraries(voxelize_app PRIVATE Dbghelp)
-endif()
 set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
-if(MSVC)
-    target_link_options(voxelize_app PRIVATE
-        "/DEBUG"
-        "/MAP:$<TARGET_FILE_DIR:voxelize_app>/$<TARGET_FILE_BASE_NAME:voxelize_app>.map"
-    )
-endif()
 add_dependencies(voxelize_app voxelize_shaders)
 add_custom_command(TARGET voxelize_app POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:voxelize_app>/shaders"

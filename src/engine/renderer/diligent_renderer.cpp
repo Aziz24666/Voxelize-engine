@@ -297,9 +297,7 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.Name = "Voxelize Diligent vertex shader";
         shader_info.EntryPoint = "main";
         shader_info.Source = kVertexShader;
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel vertex shader.");
         device->CreateShader(shader_info, &vertex_shader);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel vertex shader creation returned.");
         if (!vertex_shader) {
             return InitFailure("Diligent could not create the voxel vertex shader.");
         }
@@ -308,9 +306,7 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
         shader_info.Desc.Name = "Voxelize Diligent pixel shader";
         shader_info.Source = kPixelShader;
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel pixel shader.");
         device->CreateShader(shader_info, &pixel_shader);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel pixel shader creation returned.");
         if (!pixel_shader) {
             return InitFailure("Diligent could not create the voxel pixel shader.");
         }
@@ -367,9 +363,7 @@ struct DiligentRenderer::Impl final {
         pipeline_info.PSODesc.ResourceLayout.Variables = variables.data();
         pipeline_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(variables.size());
 
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel graphics pipeline.");
         device->CreateGraphicsPipelineState(pipeline_info, &pipeline);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel graphics pipeline creation returned.");
         if (!pipeline) {
             return InitFailure("Diligent could not create the voxel graphics pipeline.");
         }
@@ -380,9 +374,7 @@ struct DiligentRenderer::Impl final {
             BIND_UNIFORM_BUFFER,
             USAGE_DYNAMIC,
             CPU_ACCESS_WRITE};
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating scene constants buffer.");
         device->CreateBuffer(constants_desc, nullptr, &constants);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: scene constants buffer creation returned.");
         if (!constants) {
             return InitFailure("Diligent could not create the scene constant buffer.");
         }
@@ -407,9 +399,7 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
         shader_info.Desc.Name = "Voxelize Diligent composite vertex shader";
         shader_info.Source = kCompositeVertexShader;
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating composite vertex shader.");
         device->CreateShader(shader_info, &composite_vertex_shader);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite vertex shader creation returned.");
         if (!composite_vertex_shader) {
             return InitFailure("Diligent could not create the post-process vertex shader.");
         }
@@ -418,9 +408,7 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
         shader_info.Desc.Name = "Voxelize Diligent composite pixel shader";
         shader_info.Source = kCompositePixelShader;
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating composite pixel shader.");
         device->CreateShader(shader_info, &composite_pixel_shader);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite pixel shader creation returned.");
         if (!composite_pixel_shader) {
             return InitFailure("Diligent could not create the post-process pixel shader.");
         }
@@ -444,19 +432,13 @@ struct DiligentRenderer::Impl final {
         composite_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
         composite_info.PSODesc.ResourceLayout.Variables = composite_variables.data();
         composite_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(composite_variables.size());
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating HDR and Bloom composite pipeline.");
         device->CreateGraphicsPipelineState(composite_info, &composite_pipeline);
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite pipeline creation returned.");
         if (!composite_pipeline) {
             return InitFailure("Diligent could not create the HDR and bloom composite pipeline.");
         }
 
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating post-processing context.");
         postfx_context = std::make_unique<PostFXContext>(device, PostFXContext::CreateInfo{});
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: post-processing context created.");
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating Bloom effect.");
         bloom = std::make_unique<Bloom>(device, Bloom::CreateInfo{});
-        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: Bloom effect created.");
         bloom_settings.Intensity = 0.18F;
         bloom_settings.Threshold = 1.0F;
         bloom_settings.Radius = 0.7F;
@@ -475,9 +457,7 @@ struct DiligentRenderer::Impl final {
         scene_color_desc.Height = height;
         scene_color_desc.Format = TEX_FORMAT_RGBA16_FLOAT;
         scene_color_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-        core::Log(core::LogLevel::Debug, "Diligent targets: creating HDR scene color texture.");
         device->CreateTexture(scene_color_desc, nullptr, &scene_color);
-        core::Log(core::LogLevel::Debug, "Diligent targets: HDR scene color texture creation returned.");
         if (!scene_color) {
             return false;
         }
@@ -489,9 +469,7 @@ struct DiligentRenderer::Impl final {
         scene_depth_desc.Height = height;
         scene_depth_desc.Format = TEX_FORMAT_D32_FLOAT;
         scene_depth_desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
-        core::Log(core::LogLevel::Debug, "Diligent targets: creating scene depth texture.");
         device->CreateTexture(scene_depth_desc, nullptr, &scene_depth);
-        core::Log(core::LogLevel::Debug, "Diligent targets: scene depth texture creation returned.");
         if (!scene_depth) {
             return false;
         }
@@ -503,9 +481,7 @@ struct DiligentRenderer::Impl final {
         motion_vectors_desc.Height = height;
         motion_vectors_desc.Format = TEX_FORMAT_RG16_FLOAT;
         motion_vectors_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
-        core::Log(core::LogLevel::Debug, "Diligent targets: creating motion vector texture.");
         device->CreateTexture(motion_vectors_desc, nullptr, &motion_vectors);
-        core::Log(core::LogLevel::Debug, "Diligent targets: motion vector texture creation returned.");
         return motion_vectors != nullptr;
     }
 
@@ -520,7 +496,6 @@ struct DiligentRenderer::Impl final {
         }
         window = target_window;
 #if defined(_WIN32)
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: loading factory.");
         factory = GetEngineFactoryD3D12();
 #else
         factory = GetEngineFactoryVk();
@@ -533,11 +508,9 @@ struct DiligentRenderer::Impl final {
 #endif
         }
 #if defined(_WIN32)
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: loading runtime.");
         if (!factory->LoadD3D12()) {
             return InitFailure("Diligent could not load the Direct3D 12 runtime.");
         }
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: runtime loaded.");
 #endif
 
         Uint32 adapter_count = 0;
@@ -546,9 +519,6 @@ struct DiligentRenderer::Impl final {
         if (adapter_count > 0) {
             factory->EnumerateAdapters({}, adapter_count, adapters.data());
         }
-#if defined(_WIN32)
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: adapters enumerated.");
-#endif
 
         Uint32 selected_adapter = DEFAULT_ADAPTER_ID;
         const ADAPTER_TYPE requested_type = preference == GpuPreference::Integrated
@@ -580,9 +550,7 @@ struct DiligentRenderer::Impl final {
 #endif
         engine_info.AdapterId = selected_adapter;
 #if defined(_WIN32)
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: creating device.");
         factory->CreateDeviceAndContextsD3D12(engine_info, &device, &context);
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: device creation returned.");
 #else
         factory->CreateDeviceAndContextsVk(engine_info, &device, &context);
 #endif
@@ -630,14 +598,12 @@ struct DiligentRenderer::Impl final {
         native_window.pDisplay = display;
         native_window.pXCBConnection = connection;
 #else
-        return InitFailure("The Diligent Vulkan prototype currently supports Windows and Linux only.");
+        return InitFailure("The Diligent renderer is not supported on this platform.");
 #endif
 
 #if defined(_WIN32)
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: creating swapchain.");
         factory->CreateSwapChainD3D12(
             device, context, swapchain_desc, FullScreenModeDesc{}, native_window, &swapchain);
-        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: swapchain creation returned.");
 #else
         factory->CreateSwapChainVk(device, context, swapchain_desc, native_window, &swapchain);
 #endif
@@ -648,9 +614,7 @@ struct DiligentRenderer::Impl final {
             return InitFailure("Diligent could not create a Vulkan swapchain for the SDL window.");
 #endif
         }
-        core::Log(core::LogLevel::Debug, "Diligent initialization: creating render and post-process pipelines.");
         const core::Status pipeline_status = CreatePipeline();
-        core::Log(core::LogLevel::Debug, "Diligent initialization: pipeline creation returned.");
         if (!pipeline_status) {
             return pipeline_status;
         }
@@ -659,7 +623,7 @@ struct DiligentRenderer::Impl final {
 #if defined(_WIN32)
         std::string message = "Diligent Direct3D 12 adapter: ";
 #else
-        std::string message = "Diligent Vulkan adapter: ";
+        std::string message = "Diligent adapter: ";
 #endif
         message += adapter_count > selected_adapter
             ? adapters[selected_adapter].Description
@@ -759,14 +723,12 @@ struct DiligentRenderer::Impl final {
 
         int drawable_width = 0;
         int drawable_height = 0;
-        core::Log(core::LogLevel::Debug, "Diligent frame: querying drawable extent.");
         if (!SDL_GetWindowSizeInPixels(window, &drawable_width, &drawable_height)) {
             return core::Status::Error(core::StatusCode::RuntimeError, "SDL could not query the Diligent window size.");
         }
         if (drawable_width <= 0 || drawable_height <= 0) {
             return core::Status::Ok();
         }
-        core::Log(core::LogLevel::Debug, "Diligent frame: drawable extent is available.");
         if (static_cast<std::uint32_t>(drawable_width) != width ||
             static_cast<std::uint32_t>(drawable_height) != height) {
             width = static_cast<std::uint32_t>(drawable_width);
@@ -778,19 +740,15 @@ struct DiligentRenderer::Impl final {
         }
 
         if (!scene_color) {
-            core::Log(core::LogLevel::Debug, "Diligent frame: creating scene render targets.");
             if (!CreateSceneColorTarget()) {
                 return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not create the HDR scene target.");
             }
-            core::Log(core::LogLevel::Debug, "Diligent frame: scene render targets are ready.");
         }
 
         SceneConstants scene_constants;
         scene_constants.view_projection = CameraViewProjection(width, height, camera);
         void* mapped_constants = nullptr;
-        core::Log(core::LogLevel::Debug, "Diligent frame: mapping scene constants.");
         context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, mapped_constants);
-        core::Log(core::LogLevel::Debug, "Diligent frame: scene constants mapping returned.");
         if (mapped_constants == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not map the scene constant buffer.");
         }
@@ -802,7 +760,6 @@ struct DiligentRenderer::Impl final {
         if (render_target == nullptr || depth_target == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent swapchain attachments are unavailable.");
         }
-        core::Log(core::LogLevel::Debug, "Diligent frame: clearing HDR and depth targets.");
         context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         const Viewport viewport{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height), 0.0F, 1.0F};
         context->SetViewports(1, &viewport, width, height);
@@ -823,10 +780,7 @@ struct DiligentRenderer::Impl final {
         context->CommitShaderResources(
             scene_resources,
             RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-        core::Log(core::LogLevel::Debug, "Diligent frame: drawing visible meshes.");
 
-        const bool trace_first_frame = frame_index == 0;
-        std::size_t draw_index = 0;
         for (const MeshHandle handle : visible_meshes) {
             MeshSlot* slot = FindMesh(handle);
             if (slot == nullptr) {
@@ -834,11 +788,6 @@ struct DiligentRenderer::Impl final {
             }
             IBuffer* vertex_buffer = slot->vertices;
             const Uint64 offset = 0;
-            if (trace_first_frame) {
-                core::Log(
-                    core::LogLevel::Debug,
-                    "Diligent frame: binding visible mesh " + std::to_string(draw_index + 1) + ".");
-            }
             context->SetVertexBuffers(
                 0,
                 1,
@@ -846,13 +795,7 @@ struct DiligentRenderer::Impl final {
                 &offset,
                 RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
                 SET_VERTEX_BUFFERS_FLAG_RESET);
-            if (trace_first_frame) {
-                core::Log(core::LogLevel::Debug, "Diligent frame: vertex buffer binding returned.");
-            }
             context->SetIndexBuffer(slot->indices, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-            if (trace_first_frame) {
-                core::Log(core::LogLevel::Debug, "Diligent frame: index buffer binding returned.");
-            }
             const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
             try {
                 context->DrawIndexed(draw);
@@ -865,12 +808,7 @@ struct DiligentRenderer::Impl final {
                     core::StatusCode::RuntimeError,
                     "Diligent indexed draw failed with an unknown exception.");
             }
-            if (trace_first_frame) {
-                core::Log(core::LogLevel::Debug, "Diligent frame: indexed draw returned.");
-            }
-            ++draw_index;
         }
-        core::Log(core::LogLevel::Debug, "Diligent frame: visible mesh drawing completed.");
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
         PostFXContext::FrameDesc postfx_frame;
@@ -879,11 +817,8 @@ struct DiligentRenderer::Impl final {
         postfx_frame.Height = height;
         postfx_frame.OutputWidth = width;
         postfx_frame.OutputHeight = height;
-        core::Log(core::LogLevel::Debug, "Diligent frame: preparing post-processing resources.");
         postfx_context->PrepareResources(device, postfx_frame, PostFXContext::FEATURE_FLAG_NONE);
-        core::Log(core::LogLevel::Debug, "Diligent frame: post-processing resources are ready.");
         bloom->PrepareResources(device, context, postfx_context.get(), Bloom::FEATURE_FLAG_NONE);
-        core::Log(core::LogLevel::Debug, "Diligent frame: Bloom resources are ready.");
 
         HLSL::CameraAttribs fx_camera{};
         fx_camera.f4Position = float4{
@@ -911,9 +846,7 @@ struct DiligentRenderer::Impl final {
         postfx_attributes.pMotionVectorsSRV = motion_vectors->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         postfx_attributes.pCurrCamera = &fx_camera;
         postfx_attributes.pPrevCamera = &fx_camera;
-        core::Log(core::LogLevel::Debug, "Diligent frame: executing post-processing context.");
         postfx_context->Execute(postfx_attributes);
-        core::Log(core::LogLevel::Debug, "Diligent frame: post-processing context completed.");
 
         Bloom::RenderAttributes bloom_attributes;
         bloom_attributes.pDevice = device;
@@ -921,15 +854,12 @@ struct DiligentRenderer::Impl final {
         bloom_attributes.pPostFXContext = postfx_context.get();
         bloom_attributes.pColorBufferSRV = scene_color->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         bloom_attributes.pBloomAttribs = &bloom_settings;
-        core::Log(core::LogLevel::Debug, "Diligent frame: executing Bloom.");
         bloom->Execute(bloom_attributes);
-        core::Log(core::LogLevel::Debug, "Diligent frame: Bloom completed.");
 
         ITextureView* backbuffer = swapchain->GetCurrentBackBufferRTV();
         if (backbuffer == nullptr || bloom->GetBloomTextureSRV() == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent post-process output is unavailable.");
         }
-        core::Log(core::LogLevel::Debug, "Diligent frame: compositing Bloom to the backbuffer.");
         context->SetRenderTargets(1, &backbuffer, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetViewports(1, &viewport, width, height);
         context->SetPipelineState(composite_pipeline);
@@ -943,9 +873,7 @@ struct DiligentRenderer::Impl final {
             SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         context->Draw(DrawAttribs{3, DRAW_FLAG_NONE});
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
-        core::Log(core::LogLevel::Debug, "Diligent frame: presenting the swapchain.");
         swapchain->Present();
-        core::Log(core::LogLevel::Debug, "Diligent frame: presentation returned.");
         return core::Status::Ok();
     }
 

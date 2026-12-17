@@ -1,5 +1,4 @@
 #include "platform/sdl_application.hpp"
-#include "core/logger.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -32,15 +31,11 @@ core::Status SdlApplication::Initialize(
         ? SDL_INIT_EVENTS
         : SDL_INIT_VIDEO | SDL_INIT_EVENTS;
 
-    core::Log(core::LogLevel::Debug, headless
-        ? "SDL initializing in headless mode."
-        : "SDL initializing the Windows video subsystem.");
     if (!SDL_Init(flags)) {
         return core::Status::Error(
             core::StatusCode::InitializationFailed,
             std::string("SDL_Init failed: ") + SDL_GetError());
     }
-    core::Log(core::LogLevel::Debug, "SDL subsystem initialization completed.");
 
     if (!headless) {
         const std::string owned_title(title);
@@ -48,7 +43,6 @@ core::Status SdlApplication::Initialize(
         if (require_vulkan_window) {
             window_flags |= SDL_WINDOW_VULKAN;
         }
-        core::Log(core::LogLevel::Debug, "SDL creating the application window.");
         window_ = SDL_CreateWindow(
             owned_title.c_str(),
             width,
@@ -59,7 +53,6 @@ core::Status SdlApplication::Initialize(
             SDL_Quit();
             return core::Status::Error(core::StatusCode::InitializationFailed, error);
         }
-        core::Log(core::LogLevel::Debug, "SDL application window created.");
     }
 
     initialized_ = true;

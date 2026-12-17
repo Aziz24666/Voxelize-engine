@@ -22,7 +22,7 @@ const char* LevelName(LogLevel level) noexcept {
 void Log(LogLevel level, std::string_view message) {
     std::lock_guard lock(g_log_mutex);
     std::ostream& output = level >= LogLevel::Error ? std::cerr : std::cout;
-    output << '[' << LevelName(level) << "] " << message << '\n' << std::flush;
+    output << '[' << LevelName(level) << "] " << message << '\n';
 }
 
 } // namespace voxelize::core

@@ -2,9 +2,9 @@
 
 **Released version:** 0.2.0
 
-**Current milestone:** Phase 3 — Renderer comparison (in development)
+**Current milestone:** Phase 3 — Renderer comparison (Windows only)
 
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-17
 
 ## Implemented
 
@@ -13,7 +13,7 @@
 - Core status/error values, logging, assertions, monotonic frame timing, and a PMR tracking resource.
 - Taskflow executor wrapper with a conservative automatic worker count.
 - GoogleTest coverage for status, memory accounting, frame timing, and task execution.
-- CMake/vcpkg configuration and Windows/Linux GitHub Actions build, test, smoke, package, and tag-release workflow. Main-branch runs also retain app-plus-shader development artifacts for three days to support desktop rendering checks.
+- CMake/vcpkg configuration and Windows x64 GitHub Actions build, test, and smoke workflow. Main-branch runs retain the app and shader artifacts for three days; releases are manual and have not been requested for this work.
 - Phase 0 architecture, roadmap, dependency adoption, license, and release documentation.
 - SDL-based logical CPU and installed RAM detection, automatic low/medium/high profile selection, and a `--quality` override.
 - Shared per-pool memory reservation limits with move-only RAII reservations and synchronized snapshots.
@@ -26,12 +26,13 @@
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The development workload builds a deterministic 6×6 grid (36 chunks) and reports its triangle count in diagnostics.
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
 - Keyboard camera navigation: WASD movement, Q/E vertical movement, and arrow-key look. Camera position and orientation are supplied explicitly to the renderer.
-- Experimental Diligent Engine 2.5.6 backend pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; it renders the same voxel and prop meshes through Diligent's Vulkan backend and runs DiligentFX Bloom from an HDR target. Vulkan remains the default. GPU timestamps, PBR materials, SSAO, shadows, and local GPU performance comparison are still pending.
+- Experimental Diligent Engine 2.5.6 backend pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; on Windows it renders the same voxel and prop meshes through Direct3D 12 and runs DiligentFX Bloom from an HDR target. Vulkan remains the default. GPU timestamps, PBR materials, SSAO, shadows, visual checks, and local GPU performance comparison are still pending.
 
 ## Verification and release
 
 - Repository inspection: complete; the starting repository contained only THIRD_PARTY.md.
-- Local native build: unavailable because the current development environment has no C++ compiler/SDK. The new Diligent renderer and DiligentFX Bloom path are awaiting Windows/Linux GitHub Actions compilation and windowed smoke checks.
+- Local native build: unavailable because the current development environment has no C++ compiler/SDK. Windows GitHub Actions run [#50063273861](https://github.com/Aziz24666/Voxelize-engine/actions/runs/50063273861) at commit `a068973` passed the Release build, native tests, ECS comparison, headless smoke check, and Diligent Direct3D 12 plus Bloom windowed smoke check. Hosted smoke checks establish that the renderer initializes and renders frames; visual inspection on the local GPUs remains pending.
+- No new release was published, as requested.
 - GitHub Actions run #10, tag v0.1.0 at commit 62fb305dffa9087337603c4595aed02f042b0d79: Windows x64 and Ubuntu 22.04 x64 Release builds passed.
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
