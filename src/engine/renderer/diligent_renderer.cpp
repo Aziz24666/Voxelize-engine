@@ -264,6 +264,7 @@ struct DiligentRenderer::Impl final {
     Diligent::RefCntAutoPtr<Diligent::ITexture> motion_vectors;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> composite_pipeline;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
+    Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> scene_resources;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> constants;
     std::unique_ptr<Diligent::PostFXContext> postfx_context;
     std::unique_ptr<Diligent::Bloom> bloom;
@@ -356,11 +357,11 @@ struct DiligentRenderer::Impl final {
             ShaderResourceVariableDesc{
                 SHADER_TYPE_VERTEX,
                 "SceneConstants",
-                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+                SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
             ShaderResourceVariableDesc{
                 SHADER_TYPE_PIXEL,
                 "SceneConstants",
-                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+                SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
         };
         pipeline_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
         pipeline_info.PSODesc.ResourceLayout.Variables = variables.data();
@@ -385,14 +386,18 @@ struct DiligentRenderer::Impl final {
         if (!constants) {
             return InitFailure("Diligent could not create the scene constant buffer.");
         }
+        pipeline->CreateShaderResourceBinding(&scene_resources, true);
+        if (!scene_resources) {
+            return InitFailure("Diligent could not create the voxel scene resource binding.");
+        }
         IShaderResourceVariable* constants_variable =
-            pipeline->GetStaticVariableByName(SHADER_TYPE_VERTEX, "SceneConstants");
+            scene_resources->GetVariableByName(SHADER_TYPE_VERTEX, "SceneConstants");
         if (constants_variable == nullptr) {
-            return InitFailure("Diligent did not expose the scene constant buffer binding.");
+            return InitFailure("Diligent did not expose the vertex scene constant buffer binding.");
         }
         constants_variable->Set(constants);
         IShaderResourceVariable* pixel_constants_variable =
-            pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "SceneConstants");
+            scene_resources->GetVariableByName(SHADER_TYPE_PIXEL, "SceneConstants");
         if (pixel_constants_variable == nullptr) {
             return InitFailure("Diligent did not expose the pixel shader constant buffer binding.");
         }
@@ -815,6 +820,9 @@ struct DiligentRenderer::Impl final {
         context->ClearRenderTarget(motion_target, zero_motion, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetPipelineState(pipeline);
+        context->CommitShaderResources(
+            scene_resources,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         core::Log(core::LogLevel::Debug, "Diligent frame: drawing visible meshes.");
 
         const bool trace_first_frame = frame_index == 0;
@@ -948,6 +956,7 @@ struct DiligentRenderer::Impl final {
         meshes.clear();
         free_meshes.clear();
         constants.Release();
+        scene_resources.Release();
         bloom.reset();
         postfx_context.reset();
         composite_pipeline.Release();
