@@ -2,13 +2,13 @@
 
 **Reviewed:** 15 December 2026
 **Repository:** `Aziz24666/Voxelize-engine` (private; default branch `main`)  
-**Purpose:** choose integration candidates for a low-end-first, C++/C#, Windows/Linux voxel engine. This is a dated research record. Current integration status is recorded below. Pin exact tags/commits and audit transitive licenses before shipping.
+**Purpose:** record dependencies and integration decisions for a low-end-first, C++/C#, Windows-first voxel engine. This is a dated research record; current implementation status is recorded below. Pin exact tags/commits and audit transitive licenses before shipping.
 
 ## Short recommendations
 
 | System | Lead recommendation | Alternatives and boundary |
 |---|---|---|
-| Renderer | **Vulkan + vk-bootstrap** for the current presentation foundation | Compare **Diligent Engine + DiligentFX**, **Google Filament**, **OGRE-Next**, **Wicked Engine**, **O3DE Atom**, and **The Forge** at the renderer gate. The shortlist is not exhaustive. **bgfx** is a low-level graphics API abstraction, not a full PBR renderer. |
+| Renderer | **Diligent Engine + DiligentFX** as the default Windows renderer | Vulkan + vk-bootstrap remains an alternative implementation. Other renderer comparisons are deferred; bgfx remains a low-level graphics abstraction rather than a ready PBR renderer. |
 | Window/input | **SDL3** | Keep behind an engine platform interface. |
 | ECS | Prototype **Flecs** | Compare **EnTT** if simplicity/runtime footprint wins. Do not represent voxels as ECS entities. |
 | Physics | Prototype **Jolt** for the low-end CPU path | **PhysX** is a strong feature-rich alternative; GPU acceleration is optional and must not be required. |
@@ -23,26 +23,26 @@
 
 ## Current dependency adoption
 
-The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. Phase 3 adds Vulkan, vk-bootstrap 1.4.363 (MIT), Vulkan Memory Allocator 3.5.0 (MIT), and glslang 16.7.0 as a build-time GLSL-to-SPIR-V compiler. SDL3's `vulkan` feature supplies platform-specific surface support. VMA allocates mapped indexed-mesh buffers, the procedural material atlas, and per-swapchain depth attachments; engine budget policy is not integrated yet. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
+The build pins and integrates SDL3 3.4.22 for window/events/input and Taskflow 4.1.0 as the job-graph execution backend. The alternative Vulkan backend uses vk-bootstrap 1.4.363 (MIT), Vulkan Memory Allocator 3.5.0 (MIT), and glslang 16.7.0 as a build-time GLSL-to-SPIR-V compiler. The default Windows renderer is Diligent Engine + DiligentFX 2.5.6. GoogleTest 1.18.0 is test-only. The exact vcpkg registry baseline is recorded in vcpkg.json. Taskflow does not define engine streaming priority, cancellation, budgets, or frame admission; those remain engine work. SDL's package enables X11 and Wayland on Linux and does not enable optional audio features yet.
 
 The vcpkg baseline also provides Flecs 4.2.0 and EnTT 4.0.0. Both are MIT-licensed. Flecs is the experimental runtime backend, while EnTT is linked only by ECS tests and the query comparison executable. Neither library's entity IDs or persistence format are part of the engine API. Keep EnTT out of installed runtime packages. Flecs' optional add-ons include bundled third-party code; retain the upstream/vcpkg license notices for any enabled components.
 
-The experimental Diligent renderer is now being built by Windows and Linux CI alongside its DiligentFX Bloom path. Vulkan remains the default renderer. Diligent 2.5.6 is pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; its Core, FX, and Tools submodules are fetched at the gitlinks from that commit. Upstream Diligent Engine and DiligentFX are Apache-2.0; audit their transitive notices before packaging. The prototype currently renders the same voxel meshes through Vulkan, runs DiligentFX Bloom on an HDR scene buffer, and composites into the SDL swapchain. It does not yet provide the PBR material workflow, SSAO, shadows, GPU timestamps, or a matched performance capture. This is an evaluation backend, not a renderer selection.
+The default Windows renderer uses Diligent Engine 2.5.6 pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; its Core, FX, and Tools submodules are fetched at the gitlinks from that commit. Upstream Diligent Engine and DiligentFX are Apache-2.0; audit their transitive notices before packaging. The Windows Direct3D 12 backend renders the voxel scene into an HDR target, runs Bloom, reports GPU duration, uses a GGX metallic-roughness shader, and renders a directional shadow map. Vulkan remains available by setting `VOXELIZE_RENDERER_BACKEND=vulkan`.
 
 
-## Renderer: Vulkan foundation and framework candidates
+## Renderer: Diligent default and Vulkan alternative
 
 ### Vulkan + vk-bootstrap — current presentation foundation
 
-vk-bootstrap is a small MIT-licensed helper used to create the Vulkan instance/device and swapchain. It does not supply a scene model or material system. The current adapter uses it for SDL's Vulkan surface, indexed voxel meshes, a generated material atlas, directional Lambert lighting, depth testing, and optional timestamp queries. This gives the engine a measured Vulkan reference path while keeping the higher-level renderer choice open.
+vk-bootstrap is a small MIT-licensed helper used by the retained Vulkan alternative to create the instance/device and swapchain. It does not supply a scene model or material system. That adapter uses it for SDL's Vulkan surface, indexed voxel meshes, a generated material atlas, directional Lambert lighting, depth testing, and optional timestamp queries. Its measured captures remain a performance reference.
 
-### Diligent Engine — higher-level framework candidate
+### Diligent Engine + DiligentFX — selected renderer
 
-Diligent is a low-level graphics abstraction with a modular renderer framework. The upstream project supports Vulkan on Windows and Linux, and DiligentFX includes a glTF loader, PBR with image-based lighting, shadows, SSR, SSAO, bloom, TAA, and tone mapping. Both repositories declare Apache-2.0. It remains a candidate when the engine needs ready-made rendering components while retaining custom voxel passes and resource ownership. [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine) and [DiligentFX](https://github.com/DiligentGraphics/DiligentFX).
+Diligent is a low-level graphics abstraction with a modular renderer framework. The project selects its Windows Direct3D 12 backend while retaining custom voxel passes and resource ownership. DiligentFX supplies Bloom; upstream also contains PBR, shadowing, SSAO, and other components, which are integrated selectively. Both repositories declare Apache-2.0. [Diligent Engine](https://github.com/DiligentGraphics/DiligentEngine) and [DiligentFX](https://github.com/DiligentGraphics/DiligentFX).
 
-**Prototype result:** the first backend keeps the current chunk-mesh resource API, Vulkan device/swapchain, and SDL window; DiligentFX Bloom adds an HDR intermediate target and a fullscreen composite. Linux uses SDL's X11 path (including XWayland) because the Diligent Vulkan swapchain consumes XCB. GPU timestamps are not yet exposed, so compare CPU timing and rendering behavior first, then add Diligent timing before using GPU numbers in a decision. PBR materials, SSAO, and shadows remain subsequent feature checks.
+**Implemented:** the default Windows backend keeps the renderer-neutral chunk-mesh API, creates a D3D12 device and SDL swapchain, renders into an HDR intermediate, runs DiligentFX Bloom, composites to the swapchain, and reports GPU duration. The custom voxel shader uses a Cook-Torrance GGX metallic-roughness BRDF. Directional shadows use a fixed 1024×1024 D32 depth map and 3×3 PCF. The local 20-frame smoke run reported 2.13 ms average GPU time; this is not a renderer benchmark. SSAO, image-based lighting, texture-driven PBR properties, dynamic shadow bounds, and cascaded shadows remain future work.
 
-**Costs to validate:** it has submodules and separately licensed dependencies; builds can be broad. Upstream warns that GCC 9+ has produced incorrect optimized code in some configurations and recommends Clang or reduced optimization, so Linux CI uses Clang for the Release candidate. Configure only required backends and components. Test renderer integration and frame scheduling on both GPUs. Do not enable ray tracing or mesh shaders as baseline features.
+**Current integration boundary:** Diligent is linked for the Windows Direct3D 12 path. Configure only required backends and components. Do not require ray tracing or mesh shaders for the baseline renderer.
 
 ### Google Filament — quality and integration comparison
 
@@ -61,9 +61,9 @@ bgfx offers a cross-platform rendering API with Vulkan, Direct3D, and OpenGL-fam
 - **O3DE Atom** is a modular PBR renderer and RHI within the larger Apache-2.0 Open 3D Engine. Its official docs list DX12 for Windows and Vulkan for Windows/Linux, with Forward+ and deferred paths. It is a stretch candidate because its Gem/RHI/asset/build ecosystem could be costly to extract and integrate into this smaller custom engine. [Atom renderer features](https://docs.o3de.org/docs/welcome-guide/features-intro/) and [RHI backend support](https://www.docs.o3de.org/docs/atom-guide/dev-guide/rhi/).
 - **The Forge** is an Apache-2.0 cross-platform graphics framework with rendering, GPU configuration, memory, input, and effect building blocks. Its current PC target emphasizes DX12 on Windows and Vulkan on Steam Deck; Linux and Windows backend parity must be verified for the exact release before treating it as a like-for-like candidate. It is lower-level than Filament and still expects significant application-side scene/material integration. [Upstream repository](https://github.com/ConfettiFX/The-Forge).
 
-### First prototype set
+### Renderer choice
 
-Start with **Diligent Engine + DiligentFX**, **Filament**, and **OGRE-Next**. They offer three distinct trade-offs: an API abstraction with optional high-level effects, a ready PBR renderer and material toolchain, and a renderer-focused scene engine with clustered/PBS paths. Test each on the same voxel workload and compare the actual CMake integration, shader/material conversion, chunk mesh/resource lifecycle, Linux compiler constraints, CPU/GPU timings, and packaged runtime footprint. Keep Wicked Engine, O3DE Atom, The Forge, bgfx, and any stronger candidates as alternatives rather than dropping them from consideration.
+Use **Diligent Engine + DiligentFX** directly. Keep Vulkan available as the fallback. Filament, OGRE-Next, Wicked Engine, O3DE Atom, The Forge, and bgfx research is retained as background and is no longer an active renderer-selection task.
 
 | Candidate | Likely advantage for this engine | Main question for the prototype |
 |---|---|---|
@@ -71,11 +71,11 @@ Start with **Diligent Engine + DiligentFX**, **Filament**, and **OGRE-Next**. Th
 | Filament | Strong built-in PBR/material pipeline, material compiler, glTF support, and desktop SDL-based samples | Can voxel material batching and custom passes fit its scene model, and can its Clang/libc++ Linux build and package size fit the project? |
 | OGRE-Next | Built-in scene/render resource systems, PBS/HDR, clustered forward rendering, and background texture loading | Can its larger dependency set and window/resource ownership be integrated without adopting a second engine-shaped layer? |
 
-These are integration hypotheses, not a ranking or renderer selection. Filament's native samples create the renderer swapchain from a native window; OGRE documents an external-window path. Diligent's Linux Vulkan window setup needs a specific SDL/X11/XCB compatibility check. The prototype results will determine whether these are real costs for this app. [Filament native setup](https://github.com/google/filament/blob/main/README.md), [OGRE external window handle](https://github.com/OGRECave/ogre-next/blob/master/OgreMain/include/OgreRenderSystem.h), [Diligent Linux native window discussion](https://github.com/DiligentGraphics/DiligentEngine/discussions/290).
+The alternatives above are retained for reference only; the implementation plan follows Diligent. [Filament native setup](https://github.com/google/filament/blob/main/README.md), [OGRE external window handle](https://github.com/OGRECave/ogre-next/blob/master/OgreMain/include/OgreRenderSystem.h), [Diligent Linux native window discussion](https://github.com/DiligentGraphics/DiligentEngine/discussions/290).
 
-### Candidate evaluation and decision gate
+### Diligent validation and next steps
 
-The deterministic 36-chunk Vulkan reference and five-run captures on both local GPUs are recorded in `BENCHMARK_BASELINE.md`; the initial renderer comparison point has arrived. Build the same workload through viable candidates. The candidate fixture should sample imported material textures, exercise physically based materials, directional lighting and shadows, include voxel chunks and an ordinary mesh, resize, unload/reload chunk GPU resources, and run on both local GPUs. Record clean build time, binary/package size, startup and peak memory, average/p95 CPU frame time, GPU timestamp time at 720p, draw/instance limits, shader/material workflow, backend/platform constraints, and ease of adding a custom pass. Include current project dependencies/asset workflows as integration costs; compare multiple suitable renderers and expand the candidate list when research finds a stronger fit. Keep the public engine renderer interface narrow so replacing a backend remains possible.
+The deterministic 36-chunk Vulkan reference and five-run captures on both local GPUs are recorded in `BENCHMARK_BASELINE.md`. Validate Diligent features against the voxel scene as they are added: SSAO, texture-backed materials and IBL, dynamic shadow coverage, resize, and chunk resource replacement. Keep the renderer interface narrow and measure CPU/GPU time and memory before increasing effects quality or resolution.
 
 ## Audio
 
