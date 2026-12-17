@@ -2,7 +2,7 @@
 
 **Status:** design decisions remain provisional until validated against representative voxel workloads.
 **Targets:** Windows 10/11 first, Linux x86-64; C++20 runtime and .NET 10 C# game development.  
-**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 has a Vulkan baseline and an experimental Diligent + DiligentFX Vulkan backend under Windows/Linux CI; renderer selection is still open. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no streamed voxel world, managed runtime, or editor yet.
+**Current implementation:** Phase 1 native foundation and Phase 2 performance infrastructure are verified and released. Phase 3 uses Diligent Engine + DiligentFX as the default Windows renderer, with Vulkan retained as an alternative backend. Diligent renders the voxel scene through Direct3D 12, applies Bloom, and reports GPU timings. An early ECS/gameplay slice exists ahead of its Phase 5 milestone. There is no streamed voxel world, managed runtime, or editor yet.
 
 ## Design constraints
 
@@ -17,8 +17,8 @@
 
 - **C++20, CMake, vcpkg:** native language and reproducible dependency configuration.
 - **SDL3 3.4.22:** window, events, and input foundation behind the Platform interface.
-- **Vulkan + vk-bootstrap 1.4.363:** current Phase 3 renderer base. SDL supplies platform surface extensions; vk-bootstrap creates the instance/device/swapchain. The app draws voxel chunks and a conventional mesh through a lit, textured Vulkan pipeline and reads GPU timestamps when supported.
-- **Diligent Engine + DiligentFX 2.5.6:** experimental candidate backend, pinned to `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`. It draws the same chunk and prop meshes through Vulkan, adds an HDR target and DiligentFX Bloom, and composites to the SDL swapchain. Linux uses SDL's X11/XCB path. PBR, SSAO, shadows, GPU timestamps, and local GPU performance captures remain to be evaluated. Vulkan remains the default until the comparison is complete.
+- **Vulkan + vk-bootstrap 1.4.363:** retained alternative Phase 3 renderer. SDL supplies platform surface extensions; vk-bootstrap creates the instance/device/swapchain. The app draws voxel chunks and a conventional mesh through a lit, textured Vulkan pipeline and reads GPU timestamps when supported.
+- **Diligent Engine + DiligentFX 2.5.6:** default Windows renderer, pinned to `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`. It draws the chunk and prop meshes through Direct3D 12, adds an HDR target and DiligentFX Bloom, composites to the SDL swapchain, and reports delayed GPU duration queries. PBR, SSAO, and shadows are the next renderer features to integrate. Vulkan remains available as an alternative backend.
 - **Vulkan Memory Allocator 3.5.0:** used for the test mesh vertex buffer. Its allocation policies are not yet connected to engine memory budgets.
 - **glslang 16.7.0 tools:** build-time GLSL-to-SPIR-V compiler; generated shader binaries are copied beside the executable and packaged with it.
 - **Taskflow 4.1.0:** task-graph execution mechanism. Engine-owned scheduling will later add priority, cancellation, memory reservations, and frame admission.
@@ -26,7 +26,7 @@
 - **EnTT 4.0.0:** test-only query comparison candidate. Select the long-term backend only after equivalent handle, persistence, query, and C ABI workloads are evaluated.
 - **GoogleTest 1.18.0:** test-only dependency.
 - **.NET 10:** planned managed gameplay runtime. Native hosting will use supported nethost/hostfxr APIs after the engine API and handle model stabilize.
-- **Renderer candidates (unselected):** compare Diligent Engine + DiligentFX, Google Filament, OGRE-Next, Wicked Engine, and The Forge when the scene/timing gate is met. They cover focused render engines through broader engine frameworks, with different API, dependency, and integration costs. bgfx remains a low-level portability abstraction candidate, not the source of built-in PBR/material systems. Keep this shortlist open to additional suitable projects.
+- **Renderer selection:** Diligent Engine + DiligentFX is selected. Vulkan remains as an alternative backend. The renderer shortlist is closed unless implementation evidence shows Diligent cannot meet a required feature or performance target.
 - **Flecs, Jolt, miniaudio, RmlUi, Dear ImGui, ozz-animation, BehaviorTree.CPP, FlatBuffers, KTX2, meshoptimizer, Zstandard, and Tracy:** candidates recorded in THIRD_PARTY.md; select each at its milestone rather than importing everything up front.
 
 All package versions are pinned by the vcpkg baseline in vcpkg.json. SDL's Linux window features are explicitly enabled for X11 and Wayland; optional audio features are deferred.
@@ -78,7 +78,7 @@ EnTT 4.0.0 is compiled only by the test/evaluation targets. GitHub Actions compa
 
 The Vulkan baseline uses SDL3 for surface creation, vk-bootstrap for instance/device/swapchain setup, VMA for indexed mesh buffers, a generated material atlas and per-swapchain depth images, and glslang to compile its vertex/fragment shaders. The renderer-neutral mesh API accepts indexed geometry with normals, UVs, material IDs, and tint. The app renders a deterministic 6×6 grid of voxel chunks (36 draw meshes), culls shared faces, samples a five-tile procedural material atlas, applies a directional Lambert light, and adds a conventional colored pyramid mesh. Timestamp queries provide delayed GPU command-buffer timing when supported. A fixed Release-build capture covers the same workload on both the NVIDIA MX330 and Intel UHD; see `BENCHMARK_BASELINE.md`.
 
-The experimental Diligent backend uses the same mesh API and Vulkan adapter/swapchain path. It renders into an HDR scene target, runs DiligentFX Bloom, and composites to the SDL swapchain. CI runs a short windowed smoke check under Xvfb on Linux and directly on Windows. Its GPU timestamp reporting is not implemented, and its runtime rendering and FX pipeline still need verification on the local GPUs. Diligent's PBR, SSAO, and shadow paths have not yet been integrated. Keep both backends behind a small renderer interface and compare visual coverage, build/package size, startup memory, CPU/GPU time, and integration cost before selecting one; keep other suitable renderer candidates in scope.
+The default Windows Diligent backend uses the same renderer-neutral mesh API, creates a Direct3D 12 device and swapchain, renders into an HDR scene target, runs DiligentFX Bloom, and composites to the SDL swapchain. CI runs a short windowed smoke check and tests GPU timestamp collection. A local 20-frame diagnostic run produced 20 GPU timing samples (1.70 ms average on the selected adapter); longer comparative captures and integrated PBR, SSAO, and shadow paths remain future work. Keep Vulkan behind the renderer selection option as an alternative implementation.
 
 The low-end path will use rasterization and scalable approximations. Ray tracing is optional and must never be required to open a project or render a scene.
 
@@ -98,7 +98,7 @@ The current runtime detects logical CPU count and installed system RAM through S
 
 The reservation coordinator partitions the profile memory budget into world (45%), assets (20%), simulation (10%), and renderer host-memory (25%) pools. Low, medium, and high budgets use 20%, 30%, and 35% of installed RAM, capped at 2, 6, and 12 GiB; unknown RAM uses a conservative 1 GiB budget. Move-only RAII reservations prevent overcommit within each pool and release capacity when their owner is destroyed. Subsystems must request a reservation before allocating for the coordinator to account for that memory. These are policy limits, not process-wide allocation interception. Available RAM and GPU VRAM are not detected yet.
 
-`FrameProfiler` keeps the most recent 20,000 CPU frame intervals and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state; Vulkan reports timestamp-query measurements when supported, while Diligent currently reports GPU time as unavailable. The fixed Vulkan desktop captures are recorded in `BENCHMARK_BASELINE.md`.
+`FrameProfiler` keeps the most recent 20,000 CPU frame intervals and reports average plus nearest-rank p50/p95/p99. The capacity retains one minute of samples through about 333 frames/s. `--diagnostics` prints this timing snapshot alongside hardware and budget state; both Vulkan and Diligent report delayed GPU duration-query measurements when supported. The fixed Vulkan desktop captures are recorded in `BENCHMARK_BASELINE.md`.
 
 ### Provisional acceptance targets
 
@@ -111,7 +111,7 @@ These are goals for a defined release build and reference scene, not measurement
 - Default job workers: leave at least one hardware thread for the foreground; cap the automatic worker count at eight until measurements justify a different policy.
 - Background generation, loading, and saving must not block the foreground thread on disk or task completion.
 
-The original two-chunk-plus-pyramid capture in `BENCHMARK_BASELINE.md` remains the historical reference. The deterministic 6×6 voxel fixture plus pyramid has now been measured with a procedural material atlas, face normals, directional Lambert lighting, and Vulkan timestamp queries on both local GPUs. The initial renderer comparison point has arrived. Keep Filament, Diligent, OGRE-Next, Wicked Engine, The Forge, O3DE Atom, and additional suitable candidates in scope; compare their feature coverage, build/package size, memory, CPU/GPU time, and integration cost against this reference. If an acceptance target proves inappropriate, record measurements and revise it explicitly.
+The original two-chunk-plus-pyramid capture in `BENCHMARK_BASELINE.md` remains the historical reference. Diligent is now the selected renderer. Its short local timing run establishes that duration queries work but is not a long-run comparison against Vulkan. The next work is to integrate and validate Diligent's PBR, shadow, and SSAO features on the current voxel scene. If later results expose a material weakness, record the evidence and revise the renderer decision explicitly.
 
 ### Benchmark method
 

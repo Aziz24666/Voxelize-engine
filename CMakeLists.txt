@@ -9,7 +9,7 @@ include(CTest)
 include(GNUInstallDirs)
 
 option(VOXELIZE_BUILD_TESTS "Build native unit tests" ${BUILD_TESTING})
-set(VOXELIZE_RENDERER_BACKEND "vulkan" CACHE STRING "Renderer backend used by the demo app")
+set(VOXELIZE_RENDERER_BACKEND "diligent" CACHE STRING "Renderer backend used by the demo app")
 set_property(CACHE VOXELIZE_RENDERER_BACKEND PROPERTY STRINGS vulkan diligent)
 
 if(NOT VOXELIZE_RENDERER_BACKEND STREQUAL "vulkan" AND

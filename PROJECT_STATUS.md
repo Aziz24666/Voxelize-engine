@@ -2,7 +2,7 @@
 
 **Released version:** 0.2.0
 
-**Current milestone:** Phase 3 — Renderer comparison (Windows only)
+**Current milestone:** Phase 3 — Diligent renderer foundation (Windows only)
 
 **Last updated:** 2026-12-17
 
@@ -26,7 +26,7 @@
 - CPU voxel chunk coordinates place mesh vertices in world space; meshing accepts six adjacent chunks and omits shared boundary faces. The development workload builds a deterministic 6×6 grid (36 chunks) and reports its triangle count in diagnostics.
 - The mixed render scene includes a colored indexed pyramid mesh beside the voxel chunks. Its geometry is validated in headless mode and uploaded through the renderer mesh API in windowed mode.
 - Keyboard camera navigation: WASD movement, Q/E vertical movement, arrow-key look, and R to reset the view. Vertical look is clamped to keep the camera from pointing straight up or down. Camera position and orientation are supplied explicitly to the renderer.
-- Experimental Diligent Engine 2.5.6 backend pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551`; on Windows it renders the same voxel and prop meshes through Direct3D 12 and runs DiligentFX Bloom from an HDR target. Vulkan remains the default. GPU timestamps, PBR materials, SSAO, shadows, visual checks, and local GPU performance comparison are still pending.
+- Diligent Engine 2.5.6 pinned to commit `5301bfd3bb36fe231fee31ae2a28a4e5175a7551` is the default Windows renderer. It renders voxel and prop meshes through Direct3D 12, runs DiligentFX Bloom from an HDR target, and collects GPU duration queries. A 20-frame local diagnostic run returned 20 samples at 1.70 ms average (p50 1.54 ms, p95 1.86 ms, p99 3.83 ms). Vulkan remains available through the CMake backend option. PBR materials, SSAO, and shadows remain future work.
 
 ## Verification and release
 
@@ -37,7 +37,7 @@
 - The native GoogleTest executable passed on both platforms (four test cases in the Phase 1 CTest target).
 - The Phase 1 headless application smoke check and package staging passed on both platforms.
 - GitHub Release v0.1.0 is published with both platform archives: https://github.com/Aziz24666/Voxelize-engine/releases/tag/v0.1.0.
-- Performance: the deterministic 36-chunk scene records 99,360 voxel triangles and uses a procedural material atlas, directional light, and Vulkan timestamp queries. Five one-minute Release runs after a two-minute warm-up were captured on both the NVIDIA MX330 and Intel UHD; mean GPU command times were 0.57 ms and 1.30 ms respectively. The renderer comparison point has arrived; candidate frameworks now need feature/build/integration prototypes on the same workload. Full run data and measurement limits are in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md).
+- Performance reference: the deterministic 36-chunk scene records 99,360 voxel triangles and has five one-minute Vulkan GPU timing captures for each local GPU in [BENCHMARK_BASELINE.md](BENCHMARK_BASELINE.md). The selected Diligent backend has a successful 20-frame GPU timing smoke capture; it is too short for a renderer performance comparison.
 - GitHub Actions run #13 at commit 9ae3ba094ab95eb7ac9eb988e47b25e3335cc22c: Phase 2 Windows x64 and Ubuntu 22.04 x64 Release builds, native tests, and headless smoke checks passed.
 - GitHub Actions run #43 at commit 28e214f6b7800c96e0512981e54329472e41cc50: Windows x64 and Ubuntu 22.04 Release builds, native tests, ECS comparisons, and headless smoke checks passed. The release job was skipped.
 - GitHub Actions tag run #15 passed Windows x64 and Ubuntu 22.04 x64 builds, native tests, headless smoke checks, and package staging.
@@ -57,7 +57,7 @@
 
 ## Known limitations
 
-- The demo uses a deterministic 6×6 grid of 36 adjacent chunks, a small procedural five-tile atlas, a basic directional Lambert light, and a generated conventional pyramid. The scene background is a solid sky color, not a skybox. The Vulkan baseline has no PBR, imported/mipmapped textures, shadows, material editing, or lighting controls. The experimental Diligent backend adds DiligentFX Bloom but not PBR, SSAO, shadows, or GPU timestamps yet, and has not been visually checked on the local GPUs. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, and GPU budget reporting are not implemented. GPU timestamps cover command-buffer GPU duration, not CPU frame scheduling or presentation. VMA is not yet connected to the engine's resource-budget policy.
+- The demo uses a deterministic 6×6 grid of 36 adjacent chunks, a small procedural five-tile atlas, a basic directional Lambert light, and a generated conventional pyramid. The scene background is a solid sky color, not a skybox. Diligent currently adds Bloom but not PBR, SSAO, or shadows. Camera movement is keyboard-only, with no mouse look or collision. There is no world/chunk owner to maintain neighbor references or rebuild meshes after edits/unloads. Greedy meshing, world persistence/streaming, interactive chunk editing, additional ordinary assets, optimized GPU uploads, and GPU budget reporting are not implemented. Diligent GPU timing covers render and post-process GPU duration, not CPU frame scheduling or presentation. VMA is not yet connected to the engine's resource-budget policy.
 - No .NET host or C# gameplay API yet.
 - No dynamic world/chunk manager, general world/voxel persistence, physics, audio, or editor. ECS scene hierarchies, prefabs, entity references, and C# access are also not implemented.
 - SDL input handles quit, Escape, and camera movement/look keys; mouse input and general action mapping are not implemented.
