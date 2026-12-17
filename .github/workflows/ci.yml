@@ -63,6 +63,7 @@ jobs:
           path: |
             build/bin/Release/voxelize_app.exe
             build/bin/Release/voxelize_app.map
+            build/bin/Release/voxelize_app.pdb
             build/bin/Release/shaders/*.spv
           if-no-files-found: error
           retention-days: 3

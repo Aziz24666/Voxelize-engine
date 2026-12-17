@@ -34,6 +34,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <dbghelp.h>
 #include <cstdio>
 #endif
 
@@ -61,6 +62,32 @@ LONG WINAPI ReportUnhandledWindowsException(EXCEPTION_POINTERS* exception) {
         address,
         reinterpret_cast<const void*>(image_base),
         static_cast<unsigned long long>(relative_address));
+    HANDLE process = GetCurrentProcess();
+    SymSetOptions(SYMOPT_DEFERRED_LOADS | SYMOPT_UNDNAME | SYMOPT_LOAD_LINES);
+    if (SymInitialize(process, nullptr, TRUE)) {
+        alignas(SYMBOL_INFO)
+            std::array<char, sizeof(SYMBOL_INFO) + MAX_SYM_NAME * sizeof(char)> symbol_storage{};
+        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(symbol_storage.data());
+        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
+        symbol->MaxNameLen = MAX_SYM_NAME;
+        DWORD64 symbol_displacement = 0;
+        if (SymFromAddr(process, instruction, &symbol_displacement, symbol)) {
+            IMAGEHLP_LINE64 source_line{};
+            source_line.SizeOfStruct = sizeof(source_line);
+            DWORD line_displacement = 0;
+            if (SymGetLineFromAddr64(process, instruction, &line_displacement, &source_line)) {
+                std::fprintf(
+                    stderr,
+                    "[FATAL] Faulting symbol: %s at %s:%lu\n",
+                    symbol->Name,
+                    source_line.FileName,
+                    source_line.LineNumber);
+            } else {
+                std::fprintf(stderr, "[FATAL] Faulting symbol: %s\n", symbol->Name);
+            }
+        }
+        SymCleanup(process);
+    }
     std::fflush(stderr);
     return EXCEPTION_EXECUTE_HANDLER;
 }
