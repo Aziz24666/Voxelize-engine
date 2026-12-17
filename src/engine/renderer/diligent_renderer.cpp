@@ -356,10 +356,6 @@ void main(in VSInput Input, out float4 Position : SV_POSITION)
 }
 )";
 
-constexpr char kShadowPixelShader[] = R"(
-void main() {}
-)";
-
 constexpr char kCompositeVertexShader[] = R"(
 struct VSOutput
 {
@@ -600,27 +596,20 @@ struct DiligentRenderer::Impl final {
         if (!shadow_vertex_shader) {
             return InitFailure("Diligent could not create the shadow vertex shader.");
         }
-        RefCntAutoPtr<IShader> shadow_pixel_shader;
-        shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
-        shader_info.Desc.Name = "Voxelize Diligent shadow pixel shader";
-        shader_info.Source = kShadowPixelShader;
-        device->CreateShader(shader_info, &shadow_pixel_shader);
-        if (!shadow_pixel_shader) {
-            return InitFailure("Diligent could not create the shadow pixel shader.");
-        }
-
         GraphicsPipelineStateCreateInfo shadow_pipeline_info;
         shadow_pipeline_info.PSODesc.Name = "Voxelize Diligent directional shadow pipeline";
         shadow_pipeline_info.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
         shadow_pipeline_info.GraphicsPipeline.NumRenderTargets = 0;
+        shadow_pipeline_info.GraphicsPipeline.RTVFormats[0] = TEX_FORMAT_UNKNOWN;
         shadow_pipeline_info.GraphicsPipeline.DSVFormat = TEX_FORMAT_D32_FLOAT;
         shadow_pipeline_info.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
         shadow_pipeline_info.GraphicsPipeline.RasterizerDesc.CullMode = CULL_MODE_NONE;
+        shadow_pipeline_info.GraphicsPipeline.RasterizerDesc.DepthClipEnable = False;
         shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = True;
         shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthWriteEnable = True;
         shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthFunc = COMPARISON_FUNC_LESS;
         shadow_pipeline_info.pVS = shadow_vertex_shader;
-        shadow_pipeline_info.pPS = shadow_pixel_shader;
+        shadow_pipeline_info.pPS = nullptr;
         const LayoutElement shadow_position_layout{
             0, 0, 3, VT_FLOAT32, False,
             static_cast<Uint32>(offsetof(Vertex, position)),
