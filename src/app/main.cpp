@@ -260,7 +260,13 @@ int main(int argc, char** argv) {
 #endif
 
     voxelize::platform::SdlApplication application;
-    const auto status = application.Initialize(headless, "Voxelize Engine", 1280, 720);
+#if defined(VOXELIZE_USE_DILIGENT_D3D12)
+    constexpr bool require_vulkan_window = false;
+#else
+    constexpr bool require_vulkan_window = true;
+#endif
+    const auto status = application.Initialize(
+        headless, "Voxelize Engine", 1280, 720, require_vulkan_window);
     if (!status) {
         voxelize::core::Log(voxelize::core::LogLevel::Critical, status.Message());
         return 1;

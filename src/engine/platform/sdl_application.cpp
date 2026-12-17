@@ -14,7 +14,8 @@ core::Status SdlApplication::Initialize(
     bool headless,
     std::string_view title,
     int width,
-    int height) {
+    int height,
+    bool require_vulkan_window) {
     if (initialized_) {
         return core::Status::Error(
             core::StatusCode::AlreadyInitialized,
@@ -38,11 +39,15 @@ core::Status SdlApplication::Initialize(
 
     if (!headless) {
         const std::string owned_title(title);
+        SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE;
+        if (require_vulkan_window) {
+            window_flags |= SDL_WINDOW_VULKAN;
+        }
         window_ = SDL_CreateWindow(
             owned_title.c_str(),
             width,
             height,
-            SDL_WINDOW_VULKAN | SDL_WINDOW_RESIZABLE);
+            window_flags);
         if (window_ == nullptr) {
             const std::string error = std::string("SDL_CreateWindow failed: ") + SDL_GetError();
             SDL_Quit();

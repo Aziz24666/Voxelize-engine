@@ -12,7 +12,11 @@
 #include <Graphics/GraphicsEngine/interface/Shader.h>
 #include <Graphics/GraphicsEngine/interface/SwapChain.h>
 #include <Graphics/GraphicsEngine/interface/Texture.h>
+#if defined(_WIN32)
+#include <Graphics/GraphicsEngineD3D12/interface/EngineFactoryD3D12.h>
+#else
 #include <Graphics/GraphicsEngineVulkan/interface/EngineFactoryVk.h>
+#endif
 #include <Platforms/interface/NativeWindow.h>
 #include <Common/interface/RefCntAutoPtr.hpp>
 #include <PostProcess/Bloom/interface/Bloom.hpp>
@@ -246,7 +250,11 @@ struct DiligentRenderer::Impl final {
 
     std::uint64_t renderer_identifier{};
     SDL_Window* window{};
+#if defined(_WIN32)
+    Diligent::IEngineFactoryD3D12* factory{};
+#else
     Diligent::IEngineFactoryVk* factory{};
+#endif
     Diligent::RefCntAutoPtr<Diligent::IRenderDevice> device;
     Diligent::RefCntAutoPtr<Diligent::IDeviceContext> context;
     Diligent::RefCntAutoPtr<Diligent::ISwapChain> swapchain;
@@ -480,10 +488,23 @@ struct DiligentRenderer::Impl final {
             return InitFailure("Diligent renderer requires an SDL window.");
         }
         window = target_window;
+#if defined(_WIN32)
+        factory = GetEngineFactoryD3D12();
+#else
         factory = GetEngineFactoryVk();
+#endif
         if (factory == nullptr) {
+#if defined(_WIN32)
+            return InitFailure("Diligent Direct3D 12 factory is unavailable.");
+#else
             return InitFailure("Diligent Vulkan factory is unavailable.");
+#endif
         }
+#if defined(_WIN32)
+        if (!factory->LoadD3D12()) {
+            return InitFailure("Diligent could not load the Direct3D 12 runtime.");
+        }
+#endif
 
         Uint32 adapter_count = 0;
         factory->EnumerateAdapters({}, adapter_count, nullptr);
@@ -511,14 +532,27 @@ struct DiligentRenderer::Impl final {
             selected_adapter = 0;
         }
 
+#if defined(_WIN32)
+        EngineD3D12CreateInfo engine_info;
+        engine_info.GraphicsAPIVersion = {11, 0};
+#else
         EngineVkCreateInfo engine_info;
+#endif
         engine_info.AdapterId = selected_adapter;
         engine_info.DeviceLocalMemoryReserveSize = 0;
         engine_info.HostVisibleMemoryReserveSize = 0;
         engine_info.DynamicHeapSize = 8U << 20U;
+#if defined(_WIN32)
+        factory->CreateDeviceAndContextsD3D12(engine_info, &device, &context);
+#else
         factory->CreateDeviceAndContextsVk(engine_info, &device, &context);
+#endif
         if (!device || !context) {
+#if defined(_WIN32)
+            return InitFailure("Diligent could not create a Direct3D 12 device and immediate context.");
+#else
             return InitFailure("Diligent could not create a Vulkan device and immediate context.");
+#endif
         }
 
         int drawable_width = 0;
@@ -560,9 +594,18 @@ struct DiligentRenderer::Impl final {
         return InitFailure("The Diligent Vulkan prototype currently supports Windows and Linux only.");
 #endif
 
+#if defined(_WIN32)
+        factory->CreateSwapChainD3D12(
+            device, context, swapchain_desc, FullScreenModeDesc{}, native_window, &swapchain);
+#else
         factory->CreateSwapChainVk(device, context, swapchain_desc, native_window, &swapchain);
+#endif
         if (!swapchain) {
+#if defined(_WIN32)
+            return InitFailure("Diligent could not create a Direct3D 12 swapchain for the SDL window.");
+#else
             return InitFailure("Diligent could not create a Vulkan swapchain for the SDL window.");
+#endif
         }
         const core::Status pipeline_status = CreatePipeline();
         if (!pipeline_status) {
@@ -570,7 +613,11 @@ struct DiligentRenderer::Impl final {
         }
         initialized = true;
 
+#if defined(_WIN32)
+        std::string message = "Diligent Direct3D 12 adapter: ";
+#else
         std::string message = "Diligent Vulkan adapter: ";
+#endif
         message += adapter_count > selected_adapter
             ? adapters[selected_adapter].Description
             : "default adapter";

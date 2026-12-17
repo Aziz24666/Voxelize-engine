@@ -30,7 +30,8 @@ public:
         bool headless,
         std::string_view title,
         int width,
-        int height);
+        int height,
+        bool require_vulkan_window = true);
     [[nodiscard]] InputState PumpEvents() const noexcept;
     [[nodiscard]] SDL_Window* Window() const noexcept { return window_; }
 

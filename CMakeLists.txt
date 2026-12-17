@@ -20,8 +20,8 @@ endif()
 if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
     include(FetchContent)
 
-    # DiligentFX depends on DiligentTools. Keep the dependency focused on the
-    # Vulkan backend and FX components; upstream samples/tests are not needed.
+    # DiligentFX depends on DiligentTools. Build only the native candidate
+    # backend for this platform and the FX components used by the prototype.
     set(DILIGENT_BUILD_TOOLS ON CACHE BOOL "Build DiligentTools required by DiligentFX" FORCE)
     set(DILIGENT_BUILD_FX ON CACHE BOOL "Build DiligentFX for renderer evaluation" FORCE)
     set(DILIGENT_BUILD_SAMPLES OFF CACHE BOOL "Do not build upstream Diligent samples" FORCE)
@@ -30,10 +30,15 @@ if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
     set(DILIGENT_BUILD_TOOLS_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
     set(DILIGENT_BUILD_FX_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
     set(DILIGENT_BUILD_SAMPLES_TESTS OFF CACHE BOOL "Do not build upstream Diligent tests" FORCE)
-    set(DILIGENT_NO_DIRECT3D11 ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
-    set(DILIGENT_NO_DIRECT3D12 ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
-    set(DILIGENT_NO_OPENGL ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
-    set(DILIGENT_NO_VULKAN OFF CACHE BOOL "Enable the Vulkan candidate backend" FORCE)
+    set(DILIGENT_NO_DIRECT3D11 ON CACHE BOOL "Disable unused Direct3D 11 backend" FORCE)
+    set(DILIGENT_NO_OPENGL ON CACHE BOOL "Disable unused OpenGL backend" FORCE)
+    if(WIN32)
+        set(DILIGENT_NO_DIRECT3D12 OFF CACHE BOOL "Enable the native Windows backend" FORCE)
+        set(DILIGENT_NO_VULKAN ON CACHE BOOL "Disable the unused Vulkan backend on Windows" FORCE)
+    else()
+        set(DILIGENT_NO_DIRECT3D12 ON CACHE BOOL "Disable the unused Direct3D 12 backend" FORCE)
+        set(DILIGENT_NO_VULKAN OFF CACHE BOOL "Enable the Vulkan backend" FORCE)
+    endif()
     set(DILIGENT_NO_WEBGPU ON CACHE BOOL "Build only the Vulkan candidate backend" FORCE)
     set(DILIGENT_NO_ARCHIVER ON CACHE BOOL "Disable unused Diligent archiver" FORCE)
     set(DILIGENT_NO_RENDER_STATE_PACKAGER ON CACHE BOOL "Disable unused Diligent tool" FORCE)
@@ -132,10 +137,17 @@ if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
         "${diligent_engine_SOURCE_DIR}/DiligentCore"
         "${diligent_engine_SOURCE_DIR}/DiligentFX"
     )
-    target_link_libraries(voxelize_renderer PRIVATE
-        Diligent-GraphicsEngineVk-static
-        DiligentFX
-    )
+    if(WIN32)
+        target_link_libraries(voxelize_renderer PRIVATE
+            Diligent-GraphicsEngineD3D12-static
+            DiligentFX
+        )
+    else()
+        target_link_libraries(voxelize_renderer PRIVATE
+            Diligent-GraphicsEngineVk-static
+            DiligentFX
+        )
+    endif()
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         find_package(PkgConfig REQUIRED)
         pkg_check_modules(XCB REQUIRED IMPORTED_TARGET xcb)
@@ -168,6 +180,9 @@ target_link_libraries(voxelize_app PRIVATE
 )
 if(VOXELIZE_RENDERER_BACKEND STREQUAL "diligent")
     target_compile_definitions(voxelize_app PRIVATE VOXELIZE_USE_DILIGENT_RENDERER=1)
+    if(WIN32)
+        target_compile_definitions(voxelize_app PRIVATE VOXELIZE_USE_DILIGENT_D3D12=1)
+    endif()
 endif()
 set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
