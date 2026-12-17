@@ -489,6 +489,7 @@ struct DiligentRenderer::Impl final {
         }
         window = target_window;
 #if defined(_WIN32)
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: loading factory.");
         factory = GetEngineFactoryD3D12();
 #else
         factory = GetEngineFactoryVk();
@@ -501,9 +502,11 @@ struct DiligentRenderer::Impl final {
 #endif
         }
 #if defined(_WIN32)
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: loading runtime.");
         if (!factory->LoadD3D12()) {
             return InitFailure("Diligent could not load the Direct3D 12 runtime.");
         }
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: runtime loaded.");
 #endif
 
         Uint32 adapter_count = 0;
@@ -512,6 +515,9 @@ struct DiligentRenderer::Impl final {
         if (adapter_count > 0) {
             factory->EnumerateAdapters({}, adapter_count, adapters.data());
         }
+#if defined(_WIN32)
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: adapters enumerated.");
+#endif
 
         Uint32 selected_adapter = DEFAULT_ADAPTER_ID;
         const ADAPTER_TYPE requested_type = preference == GpuPreference::Integrated
@@ -543,7 +549,9 @@ struct DiligentRenderer::Impl final {
 #endif
         engine_info.AdapterId = selected_adapter;
 #if defined(_WIN32)
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: creating device.");
         factory->CreateDeviceAndContextsD3D12(engine_info, &device, &context);
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: device creation returned.");
 #else
         factory->CreateDeviceAndContextsVk(engine_info, &device, &context);
 #endif
@@ -595,8 +603,10 @@ struct DiligentRenderer::Impl final {
 #endif
 
 #if defined(_WIN32)
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: creating swapchain.");
         factory->CreateSwapChainD3D12(
             device, context, swapchain_desc, FullScreenModeDesc{}, native_window, &swapchain);
+        core::Log(core::LogLevel::Debug, "Diligent D3D12 initialization: swapchain creation returned.");
 #else
         factory->CreateSwapChainVk(device, context, swapchain_desc, native_window, &swapchain);
 #endif
