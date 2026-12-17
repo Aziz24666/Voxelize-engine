@@ -537,11 +537,11 @@ struct DiligentRenderer::Impl final {
         engine_info.GraphicsAPIVersion = {11, 0};
 #else
         EngineVkCreateInfo engine_info;
-#endif
-        engine_info.AdapterId = selected_adapter;
         engine_info.DeviceLocalMemoryReserveSize = 0;
         engine_info.HostVisibleMemoryReserveSize = 0;
         engine_info.DynamicHeapSize = 8U << 20U;
+#endif
+        engine_info.AdapterId = selected_adapter;
 #if defined(_WIN32)
         factory->CreateDeviceAndContextsD3D12(engine_info, &device, &context);
 #else
