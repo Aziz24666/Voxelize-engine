@@ -187,6 +187,11 @@ endif()
 set_target_properties(voxelize_app PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
+if(MSVC)
+    target_link_options(voxelize_app PRIVATE
+        "/MAP:$<TARGET_FILE_DIR:voxelize_app>/$<TARGET_FILE_BASE_NAME:voxelize_app>.map"
+    )
+endif()
 add_dependencies(voxelize_app voxelize_shaders)
 add_custom_command(TARGET voxelize_app POST_BUILD
     COMMAND "${CMAKE_COMMAND}" -E make_directory "$<TARGET_FILE_DIR:voxelize_app>/shaders"

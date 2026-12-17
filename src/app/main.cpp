@@ -51,7 +51,16 @@ LONG WINAPI ReportUnhandledWindowsException(EXCEPTION_POINTERS* exception) {
     const void* address = exception != nullptr && exception->ExceptionRecord != nullptr
         ? exception->ExceptionRecord->ExceptionAddress
         : nullptr;
-    std::fprintf(stderr, "[FATAL] Unhandled Windows exception 0x%08lX at %p\n", code, address);
+    const auto image_base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const auto instruction = reinterpret_cast<std::uintptr_t>(address);
+    const auto relative_address = instruction >= image_base ? instruction - image_base : 0;
+    std::fprintf(
+        stderr,
+        "[FATAL] Unhandled Windows exception 0x%08lX at %p (image base %p, RVA 0x%llX)\n",
+        code,
+        address,
+        reinterpret_cast<const void*>(image_base),
+        static_cast<unsigned long long>(relative_address));
     std::fflush(stderr);
     return EXCEPTION_EXECUTE_HANDLER;
 }
