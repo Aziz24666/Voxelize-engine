@@ -1,4 +1,5 @@
 #include "platform/sdl_application.hpp"
+#include "core/logger.hpp"
 
 #include <SDL3/SDL.h>
 
