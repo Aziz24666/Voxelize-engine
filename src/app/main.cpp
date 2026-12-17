@@ -271,6 +271,7 @@ int main(int argc, char** argv) {
         voxelize::core::Log(voxelize::core::LogLevel::Critical, status.Message());
         return 1;
     }
+    voxelize::core::Log(voxelize::core::LogLevel::Debug, "SDL application initialization completed.");
 
 #if defined(VOXELIZE_USE_DILIGENT_RENDERER)
     voxelize::renderer::DiligentRenderer renderer;
@@ -281,6 +282,7 @@ int main(int argc, char** argv) {
     visible_meshes.reserve(kDemoWorldChunkCount + 1);
     std::size_t voxel_triangle_count = 0;
     if (!headless) {
+        voxelize::core::Log(voxelize::core::LogLevel::Debug, "Starting renderer initialization.");
         const auto renderer_status = renderer.Initialize(application.Window(), gpu_preference);
         if (!renderer_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
