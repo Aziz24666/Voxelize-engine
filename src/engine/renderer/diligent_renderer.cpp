@@ -264,6 +264,7 @@ struct DiligentRenderer::Impl final {
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_depth;
     Diligent::RefCntAutoPtr<Diligent::ITexture> motion_vectors;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> composite_pipeline;
+    Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> composite_resources;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
     Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> scene_resources;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> constants;
@@ -428,18 +429,22 @@ struct DiligentRenderer::Impl final {
             ShaderResourceVariableDesc{
                 SHADER_TYPE_PIXEL,
                 "SceneColor",
-                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+                SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
             ShaderResourceVariableDesc{
                 SHADER_TYPE_PIXEL,
                 "BloomColor",
-                SHADER_RESOURCE_VARIABLE_TYPE_STATIC},
+                SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
         };
-        composite_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
+        composite_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE;
         composite_info.PSODesc.ResourceLayout.Variables = composite_variables.data();
         composite_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(composite_variables.size());
         device->CreateGraphicsPipelineState(composite_info, &composite_pipeline);
         if (!composite_pipeline) {
             return InitFailure("Diligent could not create the HDR and bloom composite pipeline.");
+        }
+        composite_pipeline->CreateShaderResourceBinding(&composite_resources, true);
+        if (!composite_resources) {
+            return InitFailure("Diligent could not create the composite shader resource binding.");
         }
 
         postfx_context = std::make_unique<PostFXContext>(device, PostFXContext::CreateInfo{});
@@ -867,11 +872,10 @@ struct DiligentRenderer::Impl final {
         }
         context->SetRenderTargets(1, &backbuffer, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetViewports(1, &viewport, width, height);
-        context->SetPipelineState(composite_pipeline);
         IShaderResourceVariable* bloom_color_variable =
-            composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "BloomColor");
+            composite_resources->GetVariableByName(SHADER_TYPE_PIXEL, "BloomColor");
         IShaderResourceVariable* scene_color_variable =
-            composite_pipeline->GetStaticVariableByName(SHADER_TYPE_PIXEL, "SceneColor");
+            composite_resources->GetVariableByName(SHADER_TYPE_PIXEL, "SceneColor");
         if (bloom_color_variable == nullptr || scene_color_variable == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent composite pipeline has no bloom texture binding.");
         }
@@ -881,6 +885,10 @@ struct DiligentRenderer::Impl final {
         bloom_color_variable->Set(
             bloom->GetBloomTextureSRV(),
             SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
+        context->SetPipelineState(composite_pipeline);
+        context->CommitShaderResources(
+            composite_resources,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->Draw(DrawAttribs{3, DRAW_FLAG_NONE});
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         swapchain->Present();
@@ -898,6 +906,7 @@ struct DiligentRenderer::Impl final {
         bloom.reset();
         postfx_context.reset();
         composite_pipeline.Release();
+        composite_resources.Release();
         scene_color.Release();
         scene_depth.Release();
         motion_vectors.Release();
