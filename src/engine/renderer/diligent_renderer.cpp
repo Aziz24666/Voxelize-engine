@@ -63,6 +63,11 @@ struct SceneConstants final {
     Matrix4 view_projection{};
     std::array<float, 4> light_direction{-0.4082483F, 0.8164966F, 0.4082483F, 0.0F};
     std::array<float, 4> camera_position{};
+    Matrix4 light_view_projection{};
+};
+
+struct ShadowConstants final {
+    Matrix4 light_view_projection{};
 };
 
 float Dot(const Vector3& left, const Vector3& right) noexcept {
@@ -142,6 +147,49 @@ Matrix4 CameraViewProjection(
     return Multiply(projection, view);
 }
 
+Matrix4 DirectionalShadowViewProjection() noexcept {
+    constexpr Vector3 target{48.0F, 3.0F, 48.0F};
+    constexpr Vector3 light_direction{-0.4082483F, 0.8164966F, 0.4082483F};
+    constexpr Vector3 world_up{0.0F, 1.0F, 0.0F};
+    constexpr float light_distance = 160.0F;
+    constexpr float half_extent = 72.0F;
+    constexpr float near_plane = 0.1F;
+    constexpr float far_plane = 320.0F;
+
+    const Vector3 eye{
+        target[0] + light_direction[0] * light_distance,
+        target[1] + light_direction[1] * light_distance,
+        target[2] + light_direction[2] * light_distance,
+    };
+    const Vector3 forward = Normalize({
+        -light_direction[0], -light_direction[1], -light_direction[2]});
+    const Vector3 right = Normalize(Cross(forward, world_up));
+    const Vector3 up = Cross(right, forward);
+
+    Matrix4 view{};
+    view[0] = right[0];
+    view[4] = right[1];
+    view[8] = right[2];
+    view[12] = -Dot(right, eye);
+    view[1] = up[0];
+    view[5] = up[1];
+    view[9] = up[2];
+    view[13] = -Dot(up, eye);
+    view[2] = -forward[0];
+    view[6] = -forward[1];
+    view[10] = -forward[2];
+    view[14] = Dot(forward, eye);
+    view[15] = 1.0F;
+
+    Matrix4 projection{};
+    projection[0] = 1.0F / half_extent;
+    projection[5] = -1.0F / half_extent;
+    projection[10] = 1.0F / (near_plane - far_plane);
+    projection[14] = near_plane / (near_plane - far_plane);
+    projection[15] = 1.0F;
+    return Multiply(projection, view);
+}
+
 std::uint64_t AllocateRendererIdentifier() noexcept {
     static std::atomic<std::uint64_t> next_identifier{1};
     const std::uint64_t value = next_identifier.fetch_add(1, std::memory_order_relaxed);
@@ -158,6 +206,7 @@ cbuffer SceneConstants
     float4x4 ViewProjection;
     float4 LightDirection;
     float4 CameraPosition;
+    float4x4 LightViewProjection;
 };
 
 struct VSInput
@@ -173,6 +222,7 @@ struct PSInput
 {
     float4 Position    : SV_POSITION;
     float3 WorldPosition : POSITION0;
+    float4 ShadowPosition : TEXCOORD0;
     float3 Color        : COLOR0;
     float3 Normal       : NORMAL0;
     nointerpolation uint MaterialId : MATERIAL0;
@@ -182,6 +232,7 @@ void main(in VSInput Input, out PSInput Output)
 {
     Output.Position = mul(ViewProjection, float4(Input.Position, 1.0));
     Output.WorldPosition = Input.Position;
+    Output.ShadowPosition = mul(LightViewProjection, float4(Input.Position, 1.0));
     Output.Color = Input.Color;
     Output.Normal = Input.Normal;
     Output.MaterialId = Input.MaterialId;
@@ -194,12 +245,16 @@ cbuffer SceneConstants
     float4x4 ViewProjection;
     float4 LightDirection;
     float4 CameraPosition;
+    float4x4 LightViewProjection;
 };
+
+Texture2D<float> ShadowMap;
 
 struct PSInput
 {
     float4 Position    : SV_POSITION;
     float3 WorldPosition : POSITION0;
+    float4 ShadowPosition : TEXCOORD0;
     float3 Color        : COLOR0;
     float3 Normal       : NORMAL0;
     nointerpolation uint MaterialId : MATERIAL0;
@@ -222,6 +277,32 @@ float GeometrySchlickGGX(float nDotV, float roughness)
 {
     float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
     return nDotV / max(nDotV * (1.0 - k) + k, 1.0e-5);
+}
+
+float ShadowVisibility(float4 shadowPosition)
+{
+    if (shadowPosition.w <= 0.0)
+        return 1.0;
+
+    float3 lightNdc = shadowPosition.xyz / shadowPosition.w;
+    float2 shadowUv = float2(lightNdc.x * 0.5 + 0.5, 0.5 - lightNdc.y * 0.5);
+    if (any(shadowUv < 0.0) || any(shadowUv > 1.0) || lightNdc.z < 0.0 || lightNdc.z > 1.0)
+        return 1.0;
+
+    int2 texel = int2(shadowUv * 1024.0);
+    float visibility = 0.0;
+    [unroll]
+    for (int y = -1; y <= 1; ++y)
+    {
+        [unroll]
+        for (int x = -1; x <= 1; ++x)
+        {
+            int2 sampleTexel = clamp(texel + int2(x, y), int2(0, 0), int2(1023, 1023));
+            float blockerDepth = ShadowMap.Load(int3(sampleTexel, 0));
+            visibility += lightNdc.z - 0.0012 <= blockerDepth ? 1.0 : 0.0;
+        }
+    }
+    return lerp(0.28, 1.0, visibility / 9.0);
 }
 
 float4 main(in PSInput Input) : SV_TARGET
@@ -250,11 +331,33 @@ float4 main(in PSInput Input) : SV_TARGET
     float geometry = GeometrySchlickGGX(nDotV, roughness) * GeometrySchlickGGX(nDotL, roughness);
     float3 specular = distribution * geometry * fresnel / max(4.0 * nDotV * nDotL, 1.0e-4);
     float3 diffuseWeight = (1.0 - fresnel) * (1.0 - metallic);
-    float3 directLight = (diffuseWeight * baseColor / 3.14159265 + specular) * nDotL * 3.0;
+    float shadow = ShadowVisibility(Input.ShadowPosition);
+    float3 directLight = (diffuseWeight * baseColor / 3.14159265 + specular) * nDotL * 3.0 * shadow;
     float3 ambient = baseColor * (0.10 * (1.0 - metallic));
     float emissive = Input.MaterialId == 4 ? 1.1 : 0.0;
     return float4(directLight + ambient + emissive, 1.0);
 }
+)";
+
+constexpr char kShadowVertexShader[] = R"(
+cbuffer ShadowConstants
+{
+    float4x4 LightViewProjection;
+};
+
+struct VSInput
+{
+    float3 Position : ATTRIB0;
+};
+
+void main(in VSInput Input, out float4 Position : SV_POSITION)
+{
+    Position = mul(LightViewProjection, float4(Input.Position, 1.0));
+}
+)";
+
+constexpr char kShadowPixelShader[] = R"(
+void main() {}
 )";
 
 constexpr char kCompositeVertexShader[] = R"(
@@ -287,6 +390,7 @@ float4 main(float4 Position : SV_POSITION) : SV_TARGET
 
 struct DiligentRenderer::Impl final {
     static constexpr std::size_t kGpuTimingFrames = 2;
+    static constexpr std::uint32_t kShadowMapResolution = 1024;
     struct MeshSlot final {
         Diligent::RefCntAutoPtr<Diligent::IBuffer> vertices;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> indices;
@@ -313,11 +417,15 @@ struct DiligentRenderer::Impl final {
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_color;
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_depth;
     Diligent::RefCntAutoPtr<Diligent::ITexture> motion_vectors;
+    Diligent::RefCntAutoPtr<Diligent::ITexture> shadow_map;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> composite_pipeline;
     Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> composite_resources;
     Diligent::RefCntAutoPtr<Diligent::IPipelineState> pipeline;
     Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> scene_resources;
+    Diligent::RefCntAutoPtr<Diligent::IPipelineState> shadow_pipeline;
+    Diligent::RefCntAutoPtr<Diligent::IShaderResourceBinding> shadow_resources;
     Diligent::RefCntAutoPtr<Diligent::IBuffer> constants;
+    Diligent::RefCntAutoPtr<Diligent::IBuffer> shadow_constants;
     std::unique_ptr<Diligent::PostFXContext> postfx_context;
     std::unique_ptr<Diligent::Bloom> bloom;
     Diligent::HLSL::BloomAttribs bloom_settings{};
@@ -347,6 +455,21 @@ struct DiligentRenderer::Impl final {
         }
         MeshSlot& slot = meshes[handle.index];
         return slot.alive && slot.generation == handle.generation ? &slot : nullptr;
+    }
+
+    [[nodiscard]] bool CreateShadowMap() {
+        using namespace Diligent;
+        TextureDesc shadow_map_desc;
+        shadow_map_desc.Name = "Voxelize Diligent directional shadow map";
+        shadow_map_desc.Type = RESOURCE_DIM_TEX_2D;
+        shadow_map_desc.Width = kShadowMapResolution;
+        shadow_map_desc.Height = kShadowMapResolution;
+        shadow_map_desc.Format = TEX_FORMAT_D32_FLOAT;
+        shadow_map_desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
+        device->CreateTexture(shadow_map_desc, nullptr, &shadow_map);
+        return shadow_map != nullptr &&
+            shadow_map->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL) != nullptr &&
+            shadow_map->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE) != nullptr;
     }
 
     [[nodiscard]] core::Status CreatePipeline() {
@@ -413,7 +536,7 @@ struct DiligentRenderer::Impl final {
         pipeline_info.GraphicsPipeline.InputLayout.LayoutElements = layout.data();
         pipeline_info.GraphicsPipeline.InputLayout.NumElements = static_cast<Uint32>(layout.size());
 
-        std::array<ShaderResourceVariableDesc, 2> variables{
+        std::array<ShaderResourceVariableDesc, 3> variables{
             ShaderResourceVariableDesc{
                 SHADER_TYPE_VERTEX,
                 "SceneConstants",
@@ -421,6 +544,10 @@ struct DiligentRenderer::Impl final {
             ShaderResourceVariableDesc{
                 SHADER_TYPE_PIXEL,
                 "SceneConstants",
+                SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
+            ShaderResourceVariableDesc{
+                SHADER_TYPE_PIXEL,
+                "ShadowMap",
                 SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE},
         };
         pipeline_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
@@ -458,6 +585,81 @@ struct DiligentRenderer::Impl final {
             return InitFailure("Diligent did not expose the pixel shader constant buffer binding.");
         }
         pixel_constants_variable->Set(constants);
+        IShaderResourceVariable* shadow_map_variable =
+            scene_resources->GetVariableByName(SHADER_TYPE_PIXEL, "ShadowMap");
+        if (shadow_map_variable == nullptr) {
+            return InitFailure("Diligent did not expose the pixel shadow map binding.");
+        }
+        shadow_map_variable->Set(shadow_map->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE));
+
+        RefCntAutoPtr<IShader> shadow_vertex_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
+        shader_info.Desc.Name = "Voxelize Diligent shadow vertex shader";
+        shader_info.Source = kShadowVertexShader;
+        device->CreateShader(shader_info, &shadow_vertex_shader);
+        if (!shadow_vertex_shader) {
+            return InitFailure("Diligent could not create the shadow vertex shader.");
+        }
+        RefCntAutoPtr<IShader> shadow_pixel_shader;
+        shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
+        shader_info.Desc.Name = "Voxelize Diligent shadow pixel shader";
+        shader_info.Source = kShadowPixelShader;
+        device->CreateShader(shader_info, &shadow_pixel_shader);
+        if (!shadow_pixel_shader) {
+            return InitFailure("Diligent could not create the shadow pixel shader.");
+        }
+
+        GraphicsPipelineStateCreateInfo shadow_pipeline_info;
+        shadow_pipeline_info.PSODesc.Name = "Voxelize Diligent directional shadow pipeline";
+        shadow_pipeline_info.PSODesc.PipelineType = PIPELINE_TYPE_GRAPHICS;
+        shadow_pipeline_info.GraphicsPipeline.NumRenderTargets = 0;
+        shadow_pipeline_info.GraphicsPipeline.DSVFormat = TEX_FORMAT_D32_FLOAT;
+        shadow_pipeline_info.GraphicsPipeline.PrimitiveTopology = PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+        shadow_pipeline_info.GraphicsPipeline.RasterizerDesc.CullMode = CULL_MODE_NONE;
+        shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthEnable = True;
+        shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthWriteEnable = True;
+        shadow_pipeline_info.GraphicsPipeline.DepthStencilDesc.DepthFunc = COMPARISON_FUNC_LESS;
+        shadow_pipeline_info.pVS = shadow_vertex_shader;
+        shadow_pipeline_info.pPS = shadow_pixel_shader;
+        const LayoutElement shadow_position_layout{
+            0, 0, 3, VT_FLOAT32, False,
+            static_cast<Uint32>(offsetof(Vertex, position)),
+            static_cast<Uint32>(sizeof(Vertex))};
+        shadow_pipeline_info.GraphicsPipeline.InputLayout.LayoutElements = &shadow_position_layout;
+        shadow_pipeline_info.GraphicsPipeline.InputLayout.NumElements = 1;
+        const ShaderResourceVariableDesc shadow_constants_variable{
+            SHADER_TYPE_VERTEX,
+            "ShadowConstants",
+            SHADER_RESOURCE_VARIABLE_TYPE_MUTABLE};
+        shadow_pipeline_info.PSODesc.ResourceLayout.DefaultVariableType =
+            SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
+        shadow_pipeline_info.PSODesc.ResourceLayout.Variables = &shadow_constants_variable;
+        shadow_pipeline_info.PSODesc.ResourceLayout.NumVariables = 1;
+        device->CreateGraphicsPipelineState(shadow_pipeline_info, &shadow_pipeline);
+        if (!shadow_pipeline) {
+            return InitFailure("Diligent could not create the directional shadow pipeline.");
+        }
+
+        BufferDesc shadow_constants_desc{
+            "Voxelize Diligent shadow constants",
+            sizeof(ShadowConstants),
+            BIND_UNIFORM_BUFFER,
+            USAGE_DYNAMIC,
+            CPU_ACCESS_WRITE};
+        device->CreateBuffer(shadow_constants_desc, nullptr, &shadow_constants);
+        if (!shadow_constants) {
+            return InitFailure("Diligent could not create the shadow constant buffer.");
+        }
+        shadow_pipeline->CreateShaderResourceBinding(&shadow_resources, true);
+        if (!shadow_resources) {
+            return InitFailure("Diligent could not create the shadow resource binding.");
+        }
+        IShaderResourceVariable* shadow_constants_binding =
+            shadow_resources->GetVariableByName(SHADER_TYPE_VERTEX, "ShadowConstants");
+        if (shadow_constants_binding == nullptr) {
+            return InitFailure("Diligent did not expose the shadow constants binding.");
+        }
+        shadow_constants_binding->Set(shadow_constants);
 
         RefCntAutoPtr<IShader> composite_vertex_shader;
         shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
@@ -686,6 +888,9 @@ struct DiligentRenderer::Impl final {
             return InitFailure("Diligent could not create a Vulkan swapchain for the SDL window.");
 #endif
         }
+        if (!CreateShadowMap()) {
+            return InitFailure("Diligent could not create the directional shadow map.");
+        }
         const core::Status pipeline_status = CreatePipeline();
         if (!pipeline_status) {
             return pipeline_status;
@@ -841,6 +1046,92 @@ struct DiligentRenderer::Impl final {
         scene_constants.view_projection = CameraViewProjection(width, height, camera);
         scene_constants.camera_position = {
             camera.position[0], camera.position[1], camera.position[2], 1.0F};
+        scene_constants.light_view_projection = DirectionalShadowViewProjection();
+
+        const ShadowConstants shadow_constants_data{scene_constants.light_view_projection};
+        void* mapped_shadow_constants = nullptr;
+        context->MapBuffer(
+            shadow_constants,
+            MAP_WRITE,
+            MAP_FLAG_DISCARD,
+            mapped_shadow_constants);
+        if (mapped_shadow_constants == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::RuntimeError,
+                "Diligent could not map the shadow constant buffer.");
+        }
+        std::memcpy(
+            mapped_shadow_constants,
+            &shadow_constants_data,
+            sizeof(shadow_constants_data));
+        context->UnmapBuffer(shadow_constants, MAP_WRITE);
+
+        ITextureView* shadow_depth_target =
+            shadow_map->GetDefaultView(TEXTURE_VIEW_DEPTH_STENCIL);
+        if (shadow_depth_target == nullptr) {
+            return core::Status::Error(
+                core::StatusCode::RuntimeError,
+                "Diligent directional shadow depth target is unavailable.");
+        }
+        context->SetRenderTargets(
+            0,
+            nullptr,
+            shadow_depth_target,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        const Viewport shadow_viewport{
+            0.0F,
+            0.0F,
+            static_cast<float>(kShadowMapResolution),
+            static_cast<float>(kShadowMapResolution),
+            0.0F,
+            1.0F};
+        context->SetViewports(
+            1,
+            &shadow_viewport,
+            kShadowMapResolution,
+            kShadowMapResolution);
+        context->ClearDepthStencil(
+            shadow_depth_target,
+            CLEAR_DEPTH_FLAG,
+            1.0F,
+            0,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        context->SetPipelineState(shadow_pipeline);
+        context->CommitShaderResources(
+            shadow_resources,
+            RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        for (const MeshHandle handle : visible_meshes) {
+            MeshSlot* slot = FindMesh(handle);
+            if (slot == nullptr) {
+                return core::Status::Error(
+                    core::StatusCode::InvalidArgument,
+                    "Diligent shadow render list contains a stale mesh handle.");
+            }
+            IBuffer* vertex_buffer = slot->vertices;
+            const Uint64 offset = 0;
+            context->SetVertexBuffers(
+                0,
+                1,
+                &vertex_buffer,
+                &offset,
+                RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
+                SET_VERTEX_BUFFERS_FLAG_RESET);
+            context->SetIndexBuffer(slot->indices, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
+            try {
+                context->DrawIndexed(draw);
+            } catch (const std::exception& error) {
+                return core::Status::Error(
+                    core::StatusCode::RuntimeError,
+                    std::string("Diligent shadow draw failed: ") + error.what());
+            } catch (...) {
+                return core::Status::Error(
+                    core::StatusCode::RuntimeError,
+                    "Diligent shadow draw failed with an unknown exception.");
+            }
+        }
+        context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+
         void* mapped_constants = nullptr;
         context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, mapped_constants);
         if (mapped_constants == nullptr) {
