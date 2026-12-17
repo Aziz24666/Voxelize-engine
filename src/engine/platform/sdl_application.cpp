@@ -71,7 +71,7 @@ InputState SdlApplication::PumpEvents() const noexcept {
                    !event.key.repeat) {
             input.escape_pressed = true;
         } else if (event.type == SDL_EVENT_KEY_DOWN &&
-                   event.key.key == SDLK_r &&
+                   event.key.key == SDLK_R &&
                    !event.key.repeat) {
             input.reset_camera_pressed = true;
         }
