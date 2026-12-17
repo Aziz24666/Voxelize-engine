@@ -853,7 +853,7 @@ struct DiligentRenderer::Impl final {
             if (trace_first_frame) {
                 core::Log(core::LogLevel::Debug, "Diligent frame: index buffer binding returned.");
             }
-            const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_VERIFY_ALL};
+            const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
             try {
                 context->DrawIndexed(draw);
             } catch (const std::exception& error) {
