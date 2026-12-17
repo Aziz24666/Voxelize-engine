@@ -46,6 +46,7 @@ namespace Diligent::HLSL {
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <exception>
 #include <string>
 #include <utility>
 #include <vector>
@@ -845,7 +846,17 @@ struct DiligentRenderer::Impl final {
                 core::Log(core::LogLevel::Debug, "Diligent frame: index buffer binding returned.");
             }
             const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_VERIFY_ALL};
-            context->DrawIndexed(draw);
+            try {
+                context->DrawIndexed(draw);
+            } catch (const std::exception& error) {
+                return core::Status::Error(
+                    core::StatusCode::RuntimeError,
+                    std::string("Diligent indexed draw failed: ") + error.what());
+            } catch (...) {
+                return core::Status::Error(
+                    core::StatusCode::RuntimeError,
+                    "Diligent indexed draw failed with an unknown exception.");
+            }
             if (trace_first_frame) {
                 core::Log(core::LogLevel::Debug, "Diligent frame: indexed draw returned.");
             }

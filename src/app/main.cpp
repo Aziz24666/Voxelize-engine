@@ -30,12 +30,32 @@
 #include <string_view>
 #include <thread>
 #include <vector>
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <cstdio>
+#endif
 
 namespace {
 
 constexpr std::size_t kDemoWorldChunksPerAxis = 6;
 constexpr std::size_t kDemoWorldChunkCount =
     kDemoWorldChunksPerAxis * kDemoWorldChunksPerAxis;
+
+#if defined(_WIN32)
+LONG WINAPI ReportUnhandledWindowsException(EXCEPTION_POINTERS* exception) {
+    const DWORD code = exception != nullptr && exception->ExceptionRecord != nullptr
+        ? exception->ExceptionRecord->ExceptionCode
+        : 0;
+    const void* address = exception != nullptr && exception->ExceptionRecord != nullptr
+        ? exception->ExceptionRecord->ExceptionAddress
+        : nullptr;
+    std::fprintf(stderr, "[FATAL] Unhandled Windows exception 0x%08lX at %p\n", code, address);
+    std::fflush(stderr);
+    return EXCEPTION_EXECUTE_HANDLER;
+}
+#endif
 
 std::optional<voxelize::core::PerformanceTier> ParseTier(std::string_view value) {
     using voxelize::core::PerformanceTier;
@@ -169,6 +189,10 @@ voxelize::geometry::MeshData CreateDemoPyramidMesh() {
 } // namespace
 
 int main(int argc, char** argv) {
+#if defined(_WIN32)
+    SetUnhandledExceptionFilter(&ReportUnhandledWindowsException);
+#endif
+
     bool headless = false;
     bool diagnostics = false;
     std::size_t frame_limit = 0;
