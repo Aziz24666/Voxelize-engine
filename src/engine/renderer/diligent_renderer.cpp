@@ -468,7 +468,9 @@ struct DiligentRenderer::Impl final {
         scene_color_desc.Height = height;
         scene_color_desc.Format = TEX_FORMAT_RGBA16_FLOAT;
         scene_color_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+        core::Log(core::LogLevel::Debug, "Diligent targets: creating HDR scene color texture.");
         device->CreateTexture(scene_color_desc, nullptr, &scene_color);
+        core::Log(core::LogLevel::Debug, "Diligent targets: HDR scene color texture creation returned.");
         if (!scene_color) {
             return false;
         }
@@ -480,7 +482,9 @@ struct DiligentRenderer::Impl final {
         scene_depth_desc.Height = height;
         scene_depth_desc.Format = TEX_FORMAT_D32_FLOAT;
         scene_depth_desc.BindFlags = BIND_DEPTH_STENCIL | BIND_SHADER_RESOURCE;
+        core::Log(core::LogLevel::Debug, "Diligent targets: creating scene depth texture.");
         device->CreateTexture(scene_depth_desc, nullptr, &scene_depth);
+        core::Log(core::LogLevel::Debug, "Diligent targets: scene depth texture creation returned.");
         if (!scene_depth) {
             return false;
         }
@@ -492,7 +496,9 @@ struct DiligentRenderer::Impl final {
         motion_vectors_desc.Height = height;
         motion_vectors_desc.Format = TEX_FORMAT_RG16_FLOAT;
         motion_vectors_desc.BindFlags = BIND_RENDER_TARGET | BIND_SHADER_RESOURCE;
+        core::Log(core::LogLevel::Debug, "Diligent targets: creating motion vector texture.");
         device->CreateTexture(motion_vectors_desc, nullptr, &motion_vectors);
+        core::Log(core::LogLevel::Debug, "Diligent targets: motion vector texture creation returned.");
         return motion_vectors != nullptr;
     }
 
@@ -746,12 +752,14 @@ struct DiligentRenderer::Impl final {
 
         int drawable_width = 0;
         int drawable_height = 0;
+        core::Log(core::LogLevel::Debug, "Diligent frame: querying drawable extent.");
         if (!SDL_GetWindowSizeInPixels(window, &drawable_width, &drawable_height)) {
             return core::Status::Error(core::StatusCode::RuntimeError, "SDL could not query the Diligent window size.");
         }
         if (drawable_width <= 0 || drawable_height <= 0) {
             return core::Status::Ok();
         }
+        core::Log(core::LogLevel::Debug, "Diligent frame: drawable extent is available.");
         if (static_cast<std::uint32_t>(drawable_width) != width ||
             static_cast<std::uint32_t>(drawable_height) != height) {
             width = static_cast<std::uint32_t>(drawable_width);
@@ -762,14 +770,20 @@ struct DiligentRenderer::Impl final {
             }
         }
 
-        if (!scene_color && !CreateSceneColorTarget()) {
-            return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not create the HDR scene target.");
+        if (!scene_color) {
+            core::Log(core::LogLevel::Debug, "Diligent frame: creating scene render targets.");
+            if (!CreateSceneColorTarget()) {
+                return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not create the HDR scene target.");
+            }
+            core::Log(core::LogLevel::Debug, "Diligent frame: scene render targets are ready.");
         }
 
         SceneConstants scene_constants;
         scene_constants.view_projection = CameraViewProjection(width, height, camera);
         void* mapped_constants = nullptr;
+        core::Log(core::LogLevel::Debug, "Diligent frame: mapping scene constants.");
         context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, mapped_constants);
+        core::Log(core::LogLevel::Debug, "Diligent frame: scene constants mapping returned.");
         if (mapped_constants == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent could not map the scene constant buffer.");
         }
@@ -781,6 +795,7 @@ struct DiligentRenderer::Impl final {
         if (render_target == nullptr || depth_target == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent swapchain attachments are unavailable.");
         }
+        core::Log(core::LogLevel::Debug, "Diligent frame: clearing HDR and depth targets.");
         context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         const Viewport viewport{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height), 0.0F, 1.0F};
         context->SetViewports(1, &viewport, width, height);
@@ -798,6 +813,7 @@ struct DiligentRenderer::Impl final {
         context->ClearRenderTarget(motion_target, zero_motion, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetPipelineState(pipeline);
+        core::Log(core::LogLevel::Debug, "Diligent frame: drawing visible meshes.");
 
         for (const MeshHandle handle : visible_meshes) {
             MeshSlot* slot = FindMesh(handle);
@@ -817,6 +833,7 @@ struct DiligentRenderer::Impl final {
             const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
             context->DrawIndexed(draw);
         }
+        core::Log(core::LogLevel::Debug, "Diligent frame: visible mesh drawing completed.");
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
 
         PostFXContext::FrameDesc postfx_frame;
@@ -825,8 +842,11 @@ struct DiligentRenderer::Impl final {
         postfx_frame.Height = height;
         postfx_frame.OutputWidth = width;
         postfx_frame.OutputHeight = height;
+        core::Log(core::LogLevel::Debug, "Diligent frame: preparing post-processing resources.");
         postfx_context->PrepareResources(device, postfx_frame, PostFXContext::FEATURE_FLAG_NONE);
+        core::Log(core::LogLevel::Debug, "Diligent frame: post-processing resources are ready.");
         bloom->PrepareResources(device, context, postfx_context.get(), Bloom::FEATURE_FLAG_NONE);
+        core::Log(core::LogLevel::Debug, "Diligent frame: Bloom resources are ready.");
 
         HLSL::CameraAttribs fx_camera{};
         fx_camera.f4Position = float4{
@@ -854,7 +874,9 @@ struct DiligentRenderer::Impl final {
         postfx_attributes.pMotionVectorsSRV = motion_vectors->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         postfx_attributes.pCurrCamera = &fx_camera;
         postfx_attributes.pPrevCamera = &fx_camera;
+        core::Log(core::LogLevel::Debug, "Diligent frame: executing post-processing context.");
         postfx_context->Execute(postfx_attributes);
+        core::Log(core::LogLevel::Debug, "Diligent frame: post-processing context completed.");
 
         Bloom::RenderAttributes bloom_attributes;
         bloom_attributes.pDevice = device;
@@ -862,12 +884,15 @@ struct DiligentRenderer::Impl final {
         bloom_attributes.pPostFXContext = postfx_context.get();
         bloom_attributes.pColorBufferSRV = scene_color->GetDefaultView(TEXTURE_VIEW_SHADER_RESOURCE);
         bloom_attributes.pBloomAttribs = &bloom_settings;
+        core::Log(core::LogLevel::Debug, "Diligent frame: executing Bloom.");
         bloom->Execute(bloom_attributes);
+        core::Log(core::LogLevel::Debug, "Diligent frame: Bloom completed.");
 
         ITextureView* backbuffer = swapchain->GetCurrentBackBufferRTV();
         if (backbuffer == nullptr || bloom->GetBloomTextureSRV() == nullptr) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent post-process output is unavailable.");
         }
+        core::Log(core::LogLevel::Debug, "Diligent frame: compositing Bloom to the backbuffer.");
         context->SetRenderTargets(1, &backbuffer, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->SetViewports(1, &viewport, width, height);
         context->SetPipelineState(composite_pipeline);
@@ -881,7 +906,9 @@ struct DiligentRenderer::Impl final {
             SET_SHADER_RESOURCE_FLAG_ALLOW_OVERWRITE);
         context->Draw(DrawAttribs{3, DRAW_FLAG_NONE});
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+        core::Log(core::LogLevel::Debug, "Diligent frame: presenting the swapchain.");
         swapchain->Present();
+        core::Log(core::LogLevel::Debug, "Diligent frame: presentation returned.");
         return core::Status::Ok();
     }
 
