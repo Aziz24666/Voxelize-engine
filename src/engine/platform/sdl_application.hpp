@@ -11,6 +11,7 @@ namespace voxelize::platform {
 struct InputState {
     bool quit_requested{false};
     bool escape_pressed{false};
+    bool reset_camera_pressed{false};
     float move_forward_axis{};
     float move_right_axis{};
     float move_vertical_axis{};

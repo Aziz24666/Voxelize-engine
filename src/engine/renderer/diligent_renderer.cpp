@@ -773,7 +773,7 @@ struct DiligentRenderer::Impl final {
         context->SetRenderTargets(1, &render_target, depth_target, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         const Viewport viewport{0.0F, 0.0F, static_cast<float>(width), static_cast<float>(height), 0.0F, 1.0F};
         context->SetViewports(1, &viewport, width, height);
-        constexpr float clear_color[4]{0.204F, 0.251F, 0.310F, 1.0F};
+        constexpr float clear_color[4]{0.22F, 0.45F, 0.75F, 1.0F};
         context->ClearRenderTarget(render_target, clear_color, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->ClearDepthStencil(
             depth_target,

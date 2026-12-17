@@ -76,10 +76,14 @@ void UpdateCamera(
     constexpr float kMoveSpeed = 8.0F;
     constexpr float kLookSpeed = 1.8F;
     constexpr float kMaximumFrameDelta = 0.1F;
-    constexpr float kMaximumPitch = 1.5F;
+    constexpr float kMaximumPitch = 1.25F;
     constexpr float kFullTurnRadians = 6.28318530718F;
 
     const float delta = std::clamp(static_cast<float>(delta_seconds), 0.0F, kMaximumFrameDelta);
+    if (input.reset_camera_pressed) {
+        camera = voxelize::renderer::CameraState{};
+        return;
+    }
     camera.yaw_radians = std::remainder(
         camera.yaw_radians + input.look_horizontal_axis * kLookSpeed * delta,
         kFullTurnRadians);
@@ -226,7 +230,7 @@ int main(int argc, char** argv) {
                       << "Usage: voxelize_app [--headless] [--frames count] "
                          "[--quality low|medium|high] [--gpu auto|integrated|discrete] "
                          "[--diagnostics]\n"
-                      << "Window controls: WASD move, Q/E vertical, arrow keys look.\n";
+                      << "Window controls: WASD move, Q/E vertical, arrow keys look, R reset view.\n";
             return 0;
         } else {
             std::cerr << "Unknown argument: " << argument << '\n';
