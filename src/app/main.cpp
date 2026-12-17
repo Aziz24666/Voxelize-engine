@@ -288,9 +288,15 @@ int main(int argc, char** argv) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, renderer_status.Message());
             return 1;
         }
+        voxelize::core::Log(
+            voxelize::core::LogLevel::Debug,
+            "Windowed renderer initialization completed.");
 
         using voxelize::world::ChunkCoordinate;
         using voxelize::world::VoxelChunk;
+        voxelize::core::Log(
+            voxelize::core::LogLevel::Debug,
+            "Building the demo voxel chunk meshes.");
         std::vector<ChunkCoordinate> chunk_coordinates;
         std::vector<VoxelChunk> chunks;
         chunk_coordinates.reserve(kDemoWorldChunkCount);
@@ -327,21 +333,33 @@ int main(int argc, char** argv) {
                 const auto terrain_mesh = chunks[index].BuildMesh(chunk_coordinates[index], neighbors);
                 voxel_triangle_count += terrain_mesh.indices.size() / 3;
                 voxelize::renderer::MeshHandle terrain_handle;
+                const std::string upload_message =
+                    "Uploading voxel chunk mesh " + std::to_string(index + 1) + ".";
+                voxelize::core::Log(voxelize::core::LogLevel::Debug, upload_message);
                 const auto mesh_status = renderer.CreateMesh(terrain_mesh, terrain_handle);
                 if (!mesh_status) {
                     voxelize::core::Log(voxelize::core::LogLevel::Critical, mesh_status.Message());
                     return 1;
                 }
+                voxelize::core::Log(
+                    voxelize::core::LogLevel::Debug,
+                    "Voxel chunk mesh upload completed.");
                 visible_meshes.push_back(terrain_handle);
             }
         }
 
         voxelize::renderer::MeshHandle prop_handle;
+        voxelize::core::Log(
+            voxelize::core::LogLevel::Debug,
+            "Uploading the demo prop mesh.");
         const auto prop_status = renderer.CreateMesh(prop_mesh, prop_handle);
         if (!prop_status) {
             voxelize::core::Log(voxelize::core::LogLevel::Critical, prop_status.Message());
             return 1;
         }
+        voxelize::core::Log(
+            voxelize::core::LogLevel::Debug,
+            "Demo prop mesh upload completed.");
         visible_meshes.push_back(prop_handle);
     }
 
@@ -373,11 +391,13 @@ int main(int argc, char** argv) {
             return 1;
         }
         if (!headless) {
+            voxelize::core::Log(voxelize::core::LogLevel::Debug, "Starting frame rendering.");
             const auto render_status = renderer.Render(visible_meshes, camera);
             if (!render_status) {
                 voxelize::core::Log(voxelize::core::LogLevel::Critical, render_status.Message());
                 return 1;
             }
+            voxelize::core::Log(voxelize::core::LogLevel::Debug, "Frame rendering completed.");
         }
 
         ++completed_frames;
