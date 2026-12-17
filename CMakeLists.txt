@@ -7,6 +7,10 @@ set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "ProgramDatabase")
 
 project(VoxelizeEngine VERSION 0.2.0 LANGUAGES CXX)
 
+if(MSVC)
+    add_compile_options(/Zi)
+endif()
+
 include(CTest)
 include(GNUInstallDirs)
 
@@ -194,6 +198,7 @@ set_target_properties(voxelize_app PROPERTIES
 )
 if(MSVC)
     target_link_options(voxelize_app PRIVATE
+        "/DEBUG"
         "/MAP:$<TARGET_FILE_DIR:voxelize_app>/$<TARGET_FILE_BASE_NAME:voxelize_app>.map"
     )
 endif()
