@@ -8,6 +8,7 @@
 #include <Graphics/GraphicsEngine/interface/DeviceContext.h>
 #include <Graphics/GraphicsEngine/interface/InputLayout.h>
 #include <Graphics/GraphicsEngine/interface/PipelineState.h>
+#include <Graphics/GraphicsEngine/interface/Query.h>
 #include <Graphics/GraphicsEngine/interface/RenderDevice.h>
 #include <Graphics/GraphicsEngine/interface/Shader.h>
 #include <Graphics/GraphicsEngine/interface/SwapChain.h>
@@ -242,6 +243,7 @@ float4 main(float4 Position : SV_POSITION) : SV_TARGET
 } // namespace
 
 struct DiligentRenderer::Impl final {
+    static constexpr std::size_t kGpuTimingFrames = 2;
     struct MeshSlot final {
         Diligent::RefCntAutoPtr<Diligent::IBuffer> vertices;
         Diligent::RefCntAutoPtr<Diligent::IBuffer> indices;
@@ -259,6 +261,11 @@ struct DiligentRenderer::Impl final {
 #endif
     Diligent::RefCntAutoPtr<Diligent::IRenderDevice> device;
     Diligent::RefCntAutoPtr<Diligent::IDeviceContext> context;
+    std::array<Diligent::RefCntAutoPtr<Diligent::IQuery>, kGpuTimingFrames> gpu_queries;
+    std::array<bool, kGpuTimingFrames> gpu_query_pending{};
+    core::FrameProfiler gpu_frame_profiler;
+    std::size_t gpu_timing_slot{};
+    bool gpu_timing_recording{};
     Diligent::RefCntAutoPtr<Diligent::ISwapChain> swapchain;
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_color;
     Diligent::RefCntAutoPtr<Diligent::ITexture> scene_depth;
@@ -277,6 +284,18 @@ struct DiligentRenderer::Impl final {
     std::uint32_t height{};
     std::uint32_t frame_index{};
     bool initialized{};
+
+    [[nodiscard]] core::Status CollectGpuTiming(std::size_t slot) {
+        if (!gpu_query_pending[slot]) {
+            return core::Status::Ok();
+        }
+        Diligent::QueryDataDuration data{};
+        if (gpu_queries[slot]->GetData(&data, sizeof(data)) && data.Frequency != 0) {
+            gpu_frame_profiler.RecordFrame(static_cast<double>(data.Duration) / static_cast<double>(data.Frequency));
+            gpu_query_pending[slot] = false;
+        }
+        return core::Status::Ok();
+    }
 
     [[nodiscard]] MeshSlot* FindMesh(MeshHandle handle) noexcept {
         if (!handle.IsValid() || handle.renderer_identifier != renderer_identifier ||
@@ -628,6 +647,19 @@ struct DiligentRenderer::Impl final {
         if (!pipeline_status) {
             return pipeline_status;
         }
+        for (std::size_t slot = 0; slot < kGpuTimingFrames; ++slot) {
+            QueryDesc query_desc;
+            query_desc.Type = QUERY_TYPE_DURATION;
+            query_desc.Name = "Voxelize GPU frame duration";
+            device->CreateQuery(query_desc, &gpu_queries[slot]);
+            if (!gpu_queries[slot]) {
+                for (auto& query : gpu_queries) {
+                    query.Release();
+                }
+                core::Log(core::LogLevel::Info, "Diligent GPU duration queries are unavailable.");
+                break;
+            }
+        }
         initialized = true;
 
 #if defined(_WIN32)
@@ -729,6 +761,13 @@ struct DiligentRenderer::Impl final {
         using namespace Diligent;
         if (!initialized || !swapchain || !context) {
             return core::Status::Error(core::StatusCode::RuntimeError, "Diligent renderer is not initialized.");
+        }
+
+        const std::size_t timing_slot = gpu_timing_slot;
+        (void)CollectGpuTiming(timing_slot);
+        gpu_timing_recording = gpu_queries[timing_slot] && !gpu_query_pending[timing_slot];
+        if (gpu_timing_recording) {
+            context->BeginQuery(gpu_queries[timing_slot]);
         }
 
         int drawable_width = 0;
@@ -890,6 +929,11 @@ struct DiligentRenderer::Impl final {
             composite_resources,
             RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         context->Draw(DrawAttribs{3, DRAW_FLAG_NONE});
+        if (gpu_timing_recording) {
+            context->EndQuery(gpu_queries[timing_slot]);
+            gpu_query_pending[timing_slot] = true;
+        }
+        gpu_timing_slot = (gpu_timing_slot + 1) % kGpuTimingFrames;
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
         swapchain->Present();
         return core::Status::Ok();
@@ -898,6 +942,9 @@ struct DiligentRenderer::Impl final {
     void Shutdown() noexcept {
         if (context) {
             context->Flush();
+        }
+        for (auto& query : gpu_queries) {
+            query.Release();
         }
         meshes.clear();
         free_meshes.clear();
@@ -944,15 +991,25 @@ core::Status DiligentRenderer::Render(
 }
 
 bool DiligentRenderer::GpuTimestampsAvailable() const noexcept {
-    return false;
+    return impl_ != nullptr && impl_->gpu_queries[0] && impl_->gpu_queries[1];
 }
 
 core::Status DiligentRenderer::FinalizeGpuTimings() {
+    if (impl_ == nullptr || !impl_->context) {
+        return core::Status::Ok();
+    }
+    impl_->context->WaitForIdle();
+    for (std::size_t slot = 0; slot < Impl::kGpuTimingFrames; ++slot) {
+        const core::Status status = impl_->CollectGpuTiming(slot);
+        if (!status) {
+            return status;
+        }
+    }
     return core::Status::Ok();
 }
 
 core::FrameTimingSnapshot DiligentRenderer::GpuTimingSnapshot() const noexcept {
-    return {};
+    return impl_ == nullptr ? core::FrameTimingSnapshot{} : impl_->gpu_frame_profiler.Snapshot();
 }
 
 } // namespace voxelize::renderer
