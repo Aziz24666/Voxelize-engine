@@ -815,6 +815,8 @@ struct DiligentRenderer::Impl final {
         context->SetPipelineState(pipeline);
         core::Log(core::LogLevel::Debug, "Diligent frame: drawing visible meshes.");
 
+        const bool trace_first_frame = frame_index == 0;
+        std::size_t draw_index = 0;
         for (const MeshHandle handle : visible_meshes) {
             MeshSlot* slot = FindMesh(handle);
             if (slot == nullptr) {
@@ -822,6 +824,11 @@ struct DiligentRenderer::Impl final {
             }
             IBuffer* vertex_buffer = slot->vertices;
             const Uint64 offset = 0;
+            if (trace_first_frame) {
+                core::Log(
+                    core::LogLevel::Debug,
+                    "Diligent frame: binding visible mesh " + std::to_string(draw_index + 1) + ".");
+            }
             context->SetVertexBuffers(
                 0,
                 1,
@@ -829,9 +836,19 @@ struct DiligentRenderer::Impl final {
                 &offset,
                 RESOURCE_STATE_TRANSITION_MODE_TRANSITION,
                 SET_VERTEX_BUFFERS_FLAG_RESET);
+            if (trace_first_frame) {
+                core::Log(core::LogLevel::Debug, "Diligent frame: vertex buffer binding returned.");
+            }
             context->SetIndexBuffer(slot->indices, 0, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
+            if (trace_first_frame) {
+                core::Log(core::LogLevel::Debug, "Diligent frame: index buffer binding returned.");
+            }
             const DrawIndexedAttribs draw{slot->index_count, VT_UINT32, DRAW_FLAG_NONE};
             context->DrawIndexed(draw);
+            if (trace_first_frame) {
+                core::Log(core::LogLevel::Debug, "Diligent frame: indexed draw returned.");
+            }
+            ++draw_index;
         }
         core::Log(core::LogLevel::Debug, "Diligent frame: visible mesh drawing completed.");
         context->SetRenderTargets(0, nullptr, nullptr, RESOURCE_STATE_TRANSITION_MODE_TRANSITION);
