@@ -295,7 +295,9 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.Name = "Voxelize Diligent vertex shader";
         shader_info.EntryPoint = "main";
         shader_info.Source = kVertexShader;
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel vertex shader.");
         device->CreateShader(shader_info, &vertex_shader);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel vertex shader creation returned.");
         if (!vertex_shader) {
             return InitFailure("Diligent could not create the voxel vertex shader.");
         }
@@ -304,7 +306,9 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
         shader_info.Desc.Name = "Voxelize Diligent pixel shader";
         shader_info.Source = kPixelShader;
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel pixel shader.");
         device->CreateShader(shader_info, &pixel_shader);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel pixel shader creation returned.");
         if (!pixel_shader) {
             return InitFailure("Diligent could not create the voxel pixel shader.");
         }
@@ -360,7 +364,9 @@ struct DiligentRenderer::Impl final {
         pipeline_info.PSODesc.ResourceLayout.Variables = variables.data();
         pipeline_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(variables.size());
 
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating voxel graphics pipeline.");
         device->CreateGraphicsPipelineState(pipeline_info, &pipeline);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: voxel graphics pipeline creation returned.");
         if (!pipeline) {
             return InitFailure("Diligent could not create the voxel graphics pipeline.");
         }
@@ -371,7 +377,9 @@ struct DiligentRenderer::Impl final {
             BIND_UNIFORM_BUFFER,
             USAGE_DYNAMIC,
             CPU_ACCESS_WRITE};
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating scene constants buffer.");
         device->CreateBuffer(constants_desc, nullptr, &constants);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: scene constants buffer creation returned.");
         if (!constants) {
             return InitFailure("Diligent could not create the scene constant buffer.");
         }
@@ -392,7 +400,9 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_VERTEX;
         shader_info.Desc.Name = "Voxelize Diligent composite vertex shader";
         shader_info.Source = kCompositeVertexShader;
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating composite vertex shader.");
         device->CreateShader(shader_info, &composite_vertex_shader);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite vertex shader creation returned.");
         if (!composite_vertex_shader) {
             return InitFailure("Diligent could not create the post-process vertex shader.");
         }
@@ -401,7 +411,9 @@ struct DiligentRenderer::Impl final {
         shader_info.Desc.ShaderType = SHADER_TYPE_PIXEL;
         shader_info.Desc.Name = "Voxelize Diligent composite pixel shader";
         shader_info.Source = kCompositePixelShader;
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating composite pixel shader.");
         device->CreateShader(shader_info, &composite_pixel_shader);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite pixel shader creation returned.");
         if (!composite_pixel_shader) {
             return InitFailure("Diligent could not create the post-process pixel shader.");
         }
@@ -425,13 +437,19 @@ struct DiligentRenderer::Impl final {
         composite_info.PSODesc.ResourceLayout.DefaultVariableType = SHADER_RESOURCE_VARIABLE_TYPE_STATIC;
         composite_info.PSODesc.ResourceLayout.Variables = composite_variables.data();
         composite_info.PSODesc.ResourceLayout.NumVariables = static_cast<Uint32>(composite_variables.size());
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating HDR and Bloom composite pipeline.");
         device->CreateGraphicsPipelineState(composite_info, &composite_pipeline);
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: composite pipeline creation returned.");
         if (!composite_pipeline) {
             return InitFailure("Diligent could not create the HDR and bloom composite pipeline.");
         }
 
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating post-processing context.");
         postfx_context = std::make_unique<PostFXContext>(device, PostFXContext::CreateInfo{});
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: post-processing context created.");
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: creating Bloom effect.");
         bloom = std::make_unique<Bloom>(device, Bloom::CreateInfo{});
+        core::Log(core::LogLevel::Debug, "Diligent pipeline setup: Bloom effect created.");
         bloom_settings.Intensity = 0.18F;
         bloom_settings.Threshold = 1.0F;
         bloom_settings.Radius = 0.7F;
@@ -617,7 +635,9 @@ struct DiligentRenderer::Impl final {
             return InitFailure("Diligent could not create a Vulkan swapchain for the SDL window.");
 #endif
         }
+        core::Log(core::LogLevel::Debug, "Diligent initialization: creating render and post-process pipelines.");
         const core::Status pipeline_status = CreatePipeline();
+        core::Log(core::LogLevel::Debug, "Diligent initialization: pipeline creation returned.");
         if (!pipeline_status) {
             return pipeline_status;
         }
