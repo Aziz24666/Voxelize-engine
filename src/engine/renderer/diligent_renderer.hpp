@@ -7,9 +7,9 @@
 
 namespace voxelize::renderer {
 
-// Experimental Diligent backend used for renderer evaluation. Its public API
-// deliberately matches the current Vulkan adapter so the app can render the
-// same chunk and prop meshes through either implementation.
+// Diligent backend used by default on Windows. Its public API deliberately
+// matches the Vulkan adapter so the app can render the same meshes through
+// either implementation.
 class DiligentRenderer final {
 public:
     DiligentRenderer();

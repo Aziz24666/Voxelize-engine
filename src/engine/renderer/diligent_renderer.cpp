@@ -62,6 +62,7 @@ using Vertex = geometry::MeshVertex;
 struct SceneConstants final {
     Matrix4 view_projection{};
     std::array<float, 4> light_direction{-0.4082483F, 0.8164966F, 0.4082483F, 0.0F};
+    std::array<float, 4> camera_position{};
 };
 
 float Dot(const Vector3& left, const Vector3& right) noexcept {
@@ -156,6 +157,7 @@ cbuffer SceneConstants
 {
     float4x4 ViewProjection;
     float4 LightDirection;
+    float4 CameraPosition;
 };
 
 struct VSInput
@@ -170,6 +172,7 @@ struct VSInput
 struct PSInput
 {
     float4 Position    : SV_POSITION;
+    float3 WorldPosition : POSITION0;
     float3 Color        : COLOR0;
     float3 Normal       : NORMAL0;
     nointerpolation uint MaterialId : MATERIAL0;
@@ -178,6 +181,7 @@ struct PSInput
 void main(in VSInput Input, out PSInput Output)
 {
     Output.Position = mul(ViewProjection, float4(Input.Position, 1.0));
+    Output.WorldPosition = Input.Position;
     Output.Color = Input.Color;
     Output.Normal = Input.Normal;
     Output.MaterialId = Input.MaterialId;
@@ -189,28 +193,67 @@ cbuffer SceneConstants
 {
     float4x4 ViewProjection;
     float4 LightDirection;
+    float4 CameraPosition;
 };
 
 struct PSInput
 {
     float4 Position    : SV_POSITION;
+    float3 WorldPosition : POSITION0;
     float3 Color        : COLOR0;
     float3 Normal       : NORMAL0;
     nointerpolation uint MaterialId : MATERIAL0;
 };
 
+float3 FresnelSchlick(float cosine, float3 f0)
+{
+    return f0 + (1.0 - f0) * pow(1.0 - saturate(cosine), 5.0);
+}
+
+float DistributionGGX(float nDotH, float roughness)
+{
+    float alpha = roughness * roughness;
+    float alphaSquared = alpha * alpha;
+    float denominator = nDotH * nDotH * (alphaSquared - 1.0) + 1.0;
+    return alphaSquared / max(3.14159265 * denominator * denominator, 1.0e-5);
+}
+
+float GeometrySchlickGGX(float nDotV, float roughness)
+{
+    float k = (roughness + 1.0) * (roughness + 1.0) * 0.125;
+    return nDotV / max(nDotV * (1.0 - k) + k, 1.0e-5);
+}
+
 float4 main(in PSInput Input) : SV_TARGET
 {
     float3 baseColor = Input.Color;
-    if (Input.MaterialId == 0)      baseColor *= float3(0.30, 0.72, 0.25);
-    else if (Input.MaterialId == 1) baseColor *= float3(0.56, 0.43, 0.28);
-    else if (Input.MaterialId == 2) baseColor *= float3(0.48, 0.31, 0.20);
-    else if (Input.MaterialId == 3) baseColor *= float3(0.55, 0.57, 0.61);
+    float roughness = 0.82;
+    float metallic = 0.0;
+    if (Input.MaterialId == 0)      { baseColor *= float3(0.30, 0.72, 0.25); roughness = 0.9; }
+    else if (Input.MaterialId == 1) { baseColor *= float3(0.56, 0.43, 0.28); roughness = 0.94; }
+    else if (Input.MaterialId == 2) { baseColor *= float3(0.48, 0.31, 0.20); roughness = 0.88; }
+    else if (Input.MaterialId == 3) { baseColor *= float3(0.55, 0.57, 0.61); roughness = 0.78; }
+    else if (Input.MaterialId == 4) { roughness = 0.32; metallic = 0.12; }
 
-    float nDotL = max(dot(normalize(Input.Normal), normalize(LightDirection.xyz)), 0.0);
-    float lighting = 0.27 + 0.73 * nDotL;
-    float emissive = Input.MaterialId == 4 ? 1.8 : 0.0;
-    return float4(baseColor * lighting + emissive, 1.0);
+    float3 normal = normalize(Input.Normal);
+    float3 light = normalize(LightDirection.xyz);
+    float3 view = normalize(CameraPosition.xyz - Input.WorldPosition);
+    float3 halfVector = normalize(light + view);
+    float nDotL = saturate(dot(normal, light));
+    float nDotV = max(saturate(dot(normal, view)), 1.0e-4);
+    float nDotH = saturate(dot(normal, halfVector));
+    float hDotV = saturate(dot(halfVector, view));
+
+    float3 f0 = lerp(float3(0.04, 0.04, 0.04), baseColor, metallic);
+    float3 fresnel = FresnelSchlick(hDotV, f0);
+    float distribution = DistributionGGX(nDotH, roughness);
+    float geometry = GeometrySchlickGGX(nDotV, roughness) * GeometrySchlickGGX(nDotL, roughness);
+    float3 specular = distribution * geometry * fresnel / max(4.0 * nDotV * nDotL, 1.0e-4);
+    float3 diffuseWeight = (1.0 - fresnel) * (1.0 - metallic);
+    float3 directLight = (diffuseWeight * baseColor / 3.14159265 + specular) * nDotL * 3.0;
+    float3 ambient = baseColor * (0.10 * (1.0 - metallic));
+    float emissive = Input.MaterialId == 4 ? 1.1 : 0.0;
+    return float4(directLight + ambient + emissive, 1.0);
 }
 )";
 
@@ -796,6 +839,8 @@ struct DiligentRenderer::Impl final {
 
         SceneConstants scene_constants;
         scene_constants.view_projection = CameraViewProjection(width, height, camera);
+        scene_constants.camera_position = {
+            camera.position[0], camera.position[1], camera.position[2], 1.0F};
         void* mapped_constants = nullptr;
         context->MapBuffer(constants, MAP_WRITE, MAP_FLAG_DISCARD, mapped_constants);
         if (mapped_constants == nullptr) {
